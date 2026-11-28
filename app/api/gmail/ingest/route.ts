@@ -57,7 +57,107 @@ function parseRakutenIrEmail(subject: string, body: string): HubCalendarTask[] {
   return results;
 }
 
-function parseShoppingEmail(subject: string, from: string, body: string): EmailPurchaseItem | null {
+function extractAmazonOrderItems(subject: string, body: string, dateStr: string): EmailPurchaseItem[] {
+  const items: EmailPurchaseItem[] = [];
+  const lines = body
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((l) => l.trim());
+
+  const NOISE_RE =
+    /^(販売業者|販売|出品者|お届け先|お届け予定|注文番号|注文合計|商品の小計|小計|配送料|手数料|請求額|合計|支払い方法|配送先|数量|コンディション|状態|領収書|確認|詳細|キャンセル|返品|Amazon\.co\.jp|http|https|---|===|\*+$)/i;
+
+  const isPriceLine = (s: string) =>
+    /^(?:[¥￥]\s*[0-9,]+|[0-9,]+\s*(?:JPY|円))$/i.test(s) ||
+    /(?:[¥￥]\s*[0-9,]{2,}|[0-9,]{2,}\s*(?:JPY|円))/i.test(s);
+
+  const parsePrice = (s: string) => {
+    const m = s.match(/(?:[¥￥]\s*([0-9,]+)|([0-9,]+)\s*(?:JPY|円))/i);
+    return m ? Number((m[1] || m[2] || '0').replace(/,/g, '')) : 0;
+  };
+
+  // Strategy 1: Bullet or line followed within 1-4 lines by `数量:` and/or a price
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line) continue;
+
+    if (/^数量\s*[:：]?\s*\d+/.test(line)) {
+      // Look backwards 1..3 lines for the product title
+      let title = '';
+      for (let b = i - 1; b >= Math.max(0, i - 3); b--) {
+        const cand = lines[b].replace(/^[\*\-・•\s]+/, '').trim();
+        if (cand.length >= 4 && !NOISE_RE.test(cand) && !isPriceLine(cand)) {
+          title = cand;
+          break;
+        }
+      }
+      // Look forwards 1..3 lines for item price
+      let price = 0;
+      for (let f = i + 1; f <= Math.min(lines.length - 1, i + 4); f++) {
+        if (isPriceLine(lines[f]) && !/小計|配送料|合計|請求/.test(lines[f])) {
+          price = parsePrice(lines[f]);
+          if (price > 0) break;
+        }
+      }
+      if (title) {
+        items.push({
+          id: `mail_buy_${Date.now()}_${items.length}_${Math.random().toString(36).slice(2, 5)}`,
+          date: dateStr,
+          store: 'Amazon',
+          itemName: title.slice(0, 90),
+          amount: price,
+          pointsUsed: 0,
+          netAmount: price,
+          isBook: /文庫|新書|単行本|書籍|教本|入門|ガイドブック|kindle|小説|コミック|漫画|出版|著/i.test(title),
+          syncedToLifelog: false,
+          capturedAt: new Date().toISOString(),
+        });
+      }
+    }
+  }
+
+  // Strategy 2: Lines starting with `* ` followed by price on next 1..3 lines (if Strategy 1 found 0)
+  if (items.length === 0) {
+    for (let i = 0; i < lines.length; i++) {
+      if (/^[\*・•]\s+.{4,}/.test(lines[i])) {
+        const cand = lines[i].replace(/^[\*・•\s]+/, '').trim();
+        if (NOISE_RE.test(cand)) continue;
+        let price = 0;
+        for (let f = i + 1; f <= Math.min(lines.length - 1, i + 3); f++) {
+          if (isPriceLine(lines[f]) && !/小計|配送料|合計/.test(lines[f])) {
+            price = parsePrice(lines[f]);
+            if (price > 0) break;
+          }
+        }
+        if (price > 0) {
+          items.push({
+            id: `mail_buy_${Date.now()}_${items.length}_${Math.random().toString(36).slice(2, 5)}`,
+            date: dateStr,
+            store: 'Amazon',
+            itemName: cand.slice(0, 90),
+            amount: price,
+            pointsUsed: 0,
+            netAmount: price,
+            isBook: /文庫|新書|単行本|書籍|教本|入門|ガイドブック|kindle|小説|コミック|漫画|出版|著/i.test(cand),
+            syncedToLifelog: false,
+            capturedAt: new Date().toISOString(),
+          });
+        }
+      }
+    }
+  }
+
+  // Deduplicate by itemName within same email
+  const seen = new Set<string>();
+  return items.filter((it) => {
+    const k = it.itemName.slice(0, 30);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+function parseShoppingEmailItems(subject: string, from: string, body: string): EmailPurchaseItem[] {
   const text = `${subject}\n${body}`;
   const fromLower = from.toLowerCase();
   const subjLower = subject.toLowerCase();
@@ -92,7 +192,6 @@ function parseShoppingEmail(subject: string, from: string, body: string): EmailP
     }
   }
   if (!store) {
-    // Extract sender display name: `"ユニクロオンラインストア" <order@uniqlo.com>` -> `ユニクロオンラインストア`
     const fromName = from.replace(/<[^>]+>/g, '').replace(/^["'\s]+|["'\s]+$/g, '').trim();
     const bracketMatch = subject.match(/[【\[]([^】\]]+)[】\]]/);
     if (fromName && !/@/.test(fromName) && fromName.length <= 28) {
@@ -105,7 +204,7 @@ function parseShoppingEmail(subject: string, from: string, body: string): EmailP
     }
   }
 
-  // Date detection: 2026年11月25日 or 2026/11/25 or 2026-11-25
+  // Date detection
   let dateStr = new Date().toISOString().slice(0, 10);
   const jpDate = text.match(/(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日/);
   const slashDate = text.match(/(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
@@ -115,9 +214,14 @@ function parseShoppingEmail(subject: string, from: string, body: string): EmailP
     dateStr = `${slashDate[1]}-${slashDate[2].padStart(2, '0')}-${slashDate[3].padStart(2, '0')}`;
   }
 
-  // Item name detection across Amazon / Mercari / Rakuten / generic EC formats
+  // Multi-item Amazon extraction first!
+  if (store === 'Amazon') {
+    const multi = extractAmazonOrderItems(subject, body, dateStr);
+    if (multi.length > 0) return multi;
+  }
+
+  // Single-item extraction fallback (JAL, Mercari, Rakuten, general EC)
   let itemName = '';
-  // Amazon order confirmation subjects often contain the exact product name in 「...」
   const subjQuote = subject.match(/「([^」\n]{3,80})」/);
   if (store === 'Amazon' && subjQuote && subjQuote[1]?.trim()) {
     itemName = subjQuote[1].trim();
@@ -146,14 +250,13 @@ function parseShoppingEmail(subject: string, from: string, body: string): EmailP
         .trim() || `${store}購入品`;
   }
 
-  // Price detection (handles ¥1,280 / ￥1,280 / 1,280円 / Total: ¥1,280)
   const totalMatch = body.match(
-    /(?:商品金額合計|商品合計|商品代金|小計|価格|合計金額|合計|Subtotal|Total)\s*[:：]?\s*[¥￥]?\s*([0-9,]{2,})\s*円?/i
+    /(?:商品金額合計|商品合計|商品代金|小計|価格|合計金額|合計|Subtotal|Total)\s*[:：]?\s*[¥￥]?\s*([0-9,]{2,})\s*(?:円|JPY)?/i
   );
   const netMatch = body.match(
-    /(?:注文金額合計|注文合計|お支払い合計|お支払合計|お支払い金額|支払金額|請求金額|決済金額|総合計|Grand Total|Order Total)\s*[:：]?\s*[¥￥]?\s*([0-9,]{2,})\s*円?/i
+    /(?:注文金額合計|注文合計|お支払い合計|お支払合計|お支払い金額|支払金額|請求金額|決済金額|総合計|Grand Total|Order Total)\s*[:：]?\s*[¥￥]?\s*([0-9,]{2,})\s*(?:円|JPY)?/i
   );
-  const anyYenMatch = body.match(/[¥￥]\s*([0-9,]{2,})|([0-9,]{3,})\s*円/);
+  const anyYenMatch = body.match(/[¥￥]\s*([0-9,]{2,})|([0-9,]{3,})\s*(?:円|JPY)/i);
   const pointMatch = body.match(/(?:ポイント使用|ポイント利用|クーポン[^\n]*値引き)[^\d]*([0-9,]+)/);
 
   const fallbackYen = anyYenMatch ? Number((anyYenMatch[1] || anyYenMatch[2] || '0').replace(/,/g, '')) : 0;
@@ -165,24 +268,26 @@ function parseShoppingEmail(subject: string, from: string, body: string): EmailP
   const netAmount = netMatch ? Number(netMatch[1].replace(/,/g, '')) : amount;
   const pointsUsed = pointMatch ? Number(pointMatch[1].replace(/,/g, '')) : 0;
 
-  if (!itemName && amount === 0) return null;
+  if (!itemName && amount === 0) return [];
 
   const isBook = /文庫|新書|単行本|書籍|教本|入門|ガイドブック|kindle|小説|コミック|漫画|マンガ|出版|ビジネス書|技術書|全巻|ハードカバー|ペーパーバック|絵本|事典|辞典/i.test(
     `${itemName} ${subject} ${body.slice(0, 600)}`
   );
 
-  return {
-    id: `mail_buy_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    date: dateStr,
-    store,
-    itemName: itemName.slice(0, 80),
-    amount,
-    pointsUsed,
-    netAmount,
-    isBook,
-    syncedToLifelog: false,
-    capturedAt: new Date().toISOString(),
-  };
+  return [
+    {
+      id: `mail_buy_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      date: dateStr,
+      store,
+      itemName: itemName.slice(0, 90),
+      amount,
+      pointsUsed,
+      netAmount,
+      isBook,
+      syncedToLifelog: false,
+      capturedAt: new Date().toISOString(),
+    },
+  ];
 }
 
 export async function GET() {
@@ -238,9 +343,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, type: 'ir', addedCount: added.length, items: irTasks });
     }
 
-    // Purchase email
-    const purchase = parseShoppingEmail(subject, from, text);
-    if (!purchase) {
+    // Purchase email (supports multi-item Amazon orders!)
+    const purchasesFound = parseShoppingEmailItems(subject, from, text);
+    if (purchasesFound.length === 0) {
       return NextResponse.json({ ok: false, error: '購入明細を抽出できませんでした' }, { status: 400 });
     }
 
@@ -250,7 +355,8 @@ export async function POST(req: NextRequest) {
       .eq('key', PURCHASES_KEY)
       .maybeSingle();
     const existing: EmailPurchaseItem[] = Array.isArray(data?.data) ? (data.data as EmailPurchaseItem[]) : [];
-    const next = [purchase, ...existing.filter((p) => !(p.date === purchase.date && p.itemName === purchase.itemName))];
+    const newKeys = new Set(purchasesFound.map((p) => `${p.date}__${p.itemName}`));
+    const next = [...purchasesFound, ...existing.filter((p) => !newKeys.has(`${p.date}__${p.itemName}`))];
 
     await supabase.from('lifeplan_kv').upsert({
       key: PURCHASES_KEY,
@@ -258,7 +364,14 @@ export async function POST(req: NextRequest) {
       updated_at: new Date().toISOString(),
     });
 
-    return NextResponse.json({ ok: true, type: 'purchase', item: purchase, purchases: next });
+    return NextResponse.json({
+      ok: true,
+      type: 'purchase',
+      addedCount: purchasesFound.length,
+      item: purchasesFound[0],
+      items: purchasesFound,
+      purchases: next,
+    });
   } catch (e) {
     return NextResponse.json({ ok: false, error: String(e) }, { status: 500 });
   }
