@@ -1448,7 +1448,40 @@ export default function HomeTab({
                           className="px-2.5 py-1 rounded border font-black text-[10.5px]"
                           style={{ borderColor: 'var(--zelda-gold)', color: 'var(--zelda-gold)', background: 'rgba(217,168,78,0.12)' }}
                         >
-                          🍎 買い物詳細へ承認
+                          🍎 買い物詳細へ
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const isShoes = /スニーカー|靴|シューズ|ブーツ|サンダル/i.test(p.itemName);
+                              const isBag = /バッグ|バック|リュック|トート|財布|ウォレット|ポーチ/i.test(p.itemName);
+                              const isCloth = /シャツ|パンツ|ジャケット|コート|ニット|スウェット|服|パーカー|デニム/i.test(p.itemName);
+                              const assetType = isShoes ? 'SHOES' : isBag ? 'BAG' : isCloth ? 'CLOTHING' : 'APPLIANCE';
+                              const res = await fetch('http://127.0.0.1:8788/api/assets/create', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                  asset_name: p.itemName,
+                                  asset_type: assetType,
+                                  brand_or_author: p.store,
+                                  acquired_date: p.date,
+                                  acquisition_cost: p.netAmount ?? p.amount,
+                                  latest_resale_price: Math.round((p.netAmount ?? p.amount) * 0.4),
+                                  season: 'ALL_SEASON',
+                                }),
+                              });
+                              if (!res.ok) throw new Error('Lifelog server error');
+                              await dismissQueueItem(p.id);
+                              notify(`⚔️ 「${p.itemName.slice(0, 20)}」を持ち物ポーチへ登録しました！`);
+                            } catch {
+                              notify('⚠️ Lifelogローカル(8788)が起動中か確認してください');
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded border font-black text-[10.5px]"
+                          style={{ borderColor: 'var(--zelda-zonai)', color: 'var(--zelda-zonai)', background: 'rgba(111,176,135,0.14)' }}
+                        >
+                          ⚔️ 持ち物ポーチへ
                         </button>
                         <button
                           type="button"

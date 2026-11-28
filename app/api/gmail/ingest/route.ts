@@ -117,17 +117,25 @@ function parseShoppingEmail(subject: string, from: string, body: string): EmailP
 
   // Item name detection across Amazon / Mercari / Rakuten / generic EC formats
   let itemName = '';
+  // Amazon order confirmation subjects often contain the exact product name in 「...」
+  const subjQuote = subject.match(/「([^」\n]{3,80})」/);
+  if (store === 'Amazon' && subjQuote && subjQuote[1]?.trim()) {
+    itemName = subjQuote[1].trim();
+  }
   const patterns = [
     /(?:^|\n)\s*1[\.．]\s*([^\n\r]+)/,
     /(?:商品名|ご注文商品|購入商品|商品内容|アイテム名|Item)\s*[:：]\s*([^\n\r]+)/i,
     /(?:^|\n)\s*・\s*([^\n\r]{4,80})(?:\s*[×xX]\s*\d+|\s*[¥￥]\s*[0-9,]+)/,
-    /「([^」\n]{3,70})」/,
+    /「([^」\n]{4,70})」/,
   ];
-  for (const re of patterns) {
-    const m = body.match(re);
-    if (m && m[1]?.trim()) {
-      itemName = m[1].trim();
-      break;
+  if (!itemName) {
+    for (const re of patterns) {
+      const m = body.match(re);
+      const cand = m?.[1]?.trim() || '';
+      if (cand && !/^(販売業者|出品者|お届け先|注文番号|領収書|確認)$/.test(cand)) {
+        itemName = cand;
+        break;
+      }
     }
   }
   if (!itemName) {
