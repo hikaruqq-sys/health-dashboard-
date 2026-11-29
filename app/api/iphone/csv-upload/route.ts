@@ -26,7 +26,9 @@ async function markHubTaskDone(taskIds: string[]) {
   } catch {}
 }
 
-async function generateWeeklyPodcastWithGemini(weeklyMemo: string): Promise<{ title: string; script: string } | null> {
+async function generateWeeklyPodcastWithGemini(
+  weeklyMemo: string
+): Promise<{ title: string; script: string; thoughtTitle?: string; thoughtSummary?: string; thoughtAxis?: string } | null> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || !weeklyMemo.trim()) return null;
 
@@ -37,10 +39,13 @@ Strict Privacy: Anonymize all company/client/real names.
 Based on this week's daily log (Sunday to Saturday):
 ${weeklyMemo.slice(0, 6000)}
 
-Return JSON ONLY with two keys:
+Return JSON ONLY with these keys:
 {
   "title": "Catchy 3-5 Spanish word Mexican Spanish title (e.g. ¡Qué padre semana en Tokio!)",
-  "script": "Full 3-section script: 1. Video Metadata (Título, Descripción del Podcast, #VivirEnJapon #Salaryman #Mexico #VidaEnJapon #AprenderEspanol) + 2. Subtitle & Audio Alignment Script (clean Mexican Spanish, 10-15 words/line) + 3. Recording & Practice Guide (timed sections with Japanese translation)"
+  "script": "Full 3-section script: 1. Video Metadata (Título, Descripción del Podcast, #VivirEnJapon #Salaryman #Mexico #VidaEnJapon #AprenderEspanol) + 2. Subtitle & Audio Alignment Script (clean Mexican Spanish, 10-15 words/line) + 3. Recording & Practice Guide (timed sections with Japanese translation)",
+  "thoughtTitle": "15文字以内の日本語の週次思考見出し",
+  "thoughtSummary": "今週の気づきを箇条書き3点・120文字以内で簡潔に要約した日本語テキスト",
+  "thoughtAxis": "AI・データ設計 | 経済・インフレ・価値 | 哲学・自己理解 | 家族・健康・体験 のいずれか1つ"
 }`;
 
   try {
@@ -61,7 +66,13 @@ Return JSON ONLY with two keys:
     const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
     const parsed = JSON.parse(text);
     if (parsed?.title && parsed?.script) {
-      return { title: String(parsed.title).slice(0, 80), script: String(parsed.script) };
+      return {
+        title: String(parsed.title).slice(0, 80),
+        script: String(parsed.script),
+        thoughtTitle: parsed.thoughtTitle ? String(parsed.thoughtTitle).slice(0, 28) : undefined,
+        thoughtSummary: parsed.thoughtSummary ? String(parsed.thoughtSummary).slice(0, 220) : undefined,
+        thoughtAxis: parsed.thoughtAxis ? String(parsed.thoughtAxis) : undefined,
+      };
     }
   } catch {}
   return null;
@@ -107,8 +118,12 @@ export async function POST(req: NextRequest) {
       .filter(Boolean);
 
     if (type === 'auto') {
-      const head = lines.slice(0, 3).join('\n');
-      if (/カロリー|たんぱく質|タンパク質|脂質|炭水化物|kcal|protein/i.test(head)) {
+      const head = lines.slice(0, 8).join('\n');
+      if (
+        /カロリー|たんぱく質|タンパク質|脂質|炭水化物|kcal|protein|朝ご飯|昼ご飯|夜ご飯|朝食|昼食|夕食|間食|完食|オートミール|プロテイン/i.test(
+          head
+        )
+      ) {
         type = 'meals';
       } else if (/^\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2},[^,]+,[^,]+,\d/.test(lines[0] || '')) {
         type = 'shopping';
@@ -226,9 +241,9 @@ export async function POST(req: NextRequest) {
         id: `thought_${Date.now()}`,
         dest: 'thought_node',
         date: todayIso,
-        title: (generated?.title || `週次思考ログ (${todayIso})`).slice(0, 30),
-        note: weeklyMemo.slice(0, 1500),
-        axisDomain: 'AUTO',
+        title: (generated?.thoughtTitle || generated?.title || `週次思考要約 (${todayIso})`).slice(0, 28),
+        note: (generated?.thoughtSummary || weeklyMemo.slice(0, 180)).slice(0, 240),
+        axisDomain: generated?.thoughtAxis || 'AUTO',
         createdAt: new Date().toISOString(),
       };
       await supabase.from('lifeplan_kv').upsert({
