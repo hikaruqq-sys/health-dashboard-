@@ -27,10 +27,11 @@ const PERIOD_OPTIONS = [
 ];
 
 const TABS = [
-  { id: 'home', label: 'ホーム', icon: '🏠' },
-  { id: 'value', label: '買い物・持ち物', icon: '🍎' },
+  { id: 'home', label: 'タスク', icon: '🏠' },
+  { id: 'value', label: '買い物・持ち物', icon: '🍎', href: 'http://127.0.0.1:8788/', desktopOnly: true },
   { id: 'health', label: '健康', icon: '🏃' },
   { id: 'podcast', label: 'Podcast', icon: '🎙️' },
+  { id: 'tennis', label: 'テニス', icon: '🎾', href: 'https://tennis-score-pi.vercel.app' },
   { id: 'money', label: '資産管理', icon: '💰', href: 'https://money-dashboard-iota-three.vercel.app' },
 ] as const;
 type Tab = typeof TABS[number]['id'];
@@ -410,10 +411,10 @@ export default function Dashboard() {
         {/* Mobile content */}
         <main className="flex-1 overflow-y-auto px-4 py-4 pb-24">{!isDesktop && content}</main>
 
-        {/* Bottom navigation */}
+        {/* Bottom navigation (mobile: タスク / 健康 / Podcast / テニス / 資産管理) */}
         <nav className="fixed bottom-0 left-0 right-0 flex border-t z-20"
           style={{ background: 'var(--bg-card)', borderColor: 'var(--border)' }}>
-          {TABS.map((tab) => {
+          {TABS.filter((tab) => !('desktopOnly' in tab && tab.desktopOnly)).map((tab) => {
             if ('href' in tab && tab.href) {
               return (
                 <a

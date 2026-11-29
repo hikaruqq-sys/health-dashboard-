@@ -4,6 +4,68 @@ import { supabase } from '@/lib/supabase';
 const MEALS_KV_KEY = 'health_meal_nutrition';
 const PODCAST_KV_KEY = 'agy_podcast_ops_v2';
 const SHOPPING_CSV_QUEUE_KEY = 'agy_iphone_csv_queue_v1';
+const INBOX_KEY = 'agy_lifelog_inbox_v1';
+const DONE_OVERRIDES_KEY = 'agy_hub_done_overrides_v1';
+
+async function markHubTaskDone(taskIds: string[]) {
+  if (!supabase || taskIds.length === 0) return;
+  try {
+    const { data } = await supabase
+      .from('lifeplan_kv')
+      .select('data')
+      .eq('key', DONE_OVERRIDES_KEY)
+      .maybeSingle();
+    const cur = (data?.data && typeof data.data === 'object' ? data.data : {}) as Record<string, boolean>;
+    const next = { ...cur };
+    for (const id of taskIds) next[id] = true;
+    await supabase.from('lifeplan_kv').upsert({
+      key: DONE_OVERRIDES_KEY,
+      data: next,
+      updated_at: new Date().toISOString(),
+    });
+  } catch {}
+}
+
+async function generateWeeklyPodcastWithGemini(weeklyMemo: string): Promise<{ title: string; script: string } | null> {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey || !weeklyMemo.trim()) return null;
+
+  const prompt = `# Podcast Script Generator — "Mi Vecino Salaryman"
+You are the head scriptwriter for the Mexican Spanish podcast "Mi Vecino Salaryman" hosted by a 40-year-old Japanese salaryman in Tokyo ("Más japonés que el sushi, pero con corazón mexicano", father of a 7-year-old son "mi hijo", DELE B1 conversational Mexican Spanish, interests: tennis, F1, Atlético de Madrid, asset building, tech).
+Strict Privacy: Anonymize all company/client/real names.
+
+Based on this week's daily log (Sunday to Saturday):
+${weeklyMemo.slice(0, 6000)}
+
+Return JSON ONLY with two keys:
+{
+  "title": "Catchy 3-5 Spanish word Mexican Spanish title (e.g. ¡Qué padre semana en Tokio!)",
+  "script": "Full 3-section script: 1. Video Metadata (Título, Descripción del Podcast, #VivirEnJapon #Salaryman #Mexico #VidaEnJapon #AprenderEspanol) + 2. Subtitle & Audio Alignment Script (clean Mexican Spanish, 10-15 words/line) + 3. Recording & Practice Guide (timed sections with Japanese translation)"
+}`;
+
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { responseMimeType: 'application/json' },
+        }),
+        signal: AbortSignal.timeout(25000),
+      }
+    );
+    if (!res.ok) return null;
+    const json = await res.json();
+    const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const parsed = JSON.parse(text);
+    if (parsed?.title && parsed?.script) {
+      return { title: String(parsed.title).slice(0, 80), script: String(parsed.script) };
+    }
+  } catch {}
+  return null;
+}
 
 export async function GET() {
   if (!supabase) return NextResponse.json({ ok: false, queue: [] });
@@ -44,7 +106,6 @@ export async function POST(req: NextRequest) {
       .map((l) => l.trim())
       .filter(Boolean);
 
-    // Auto-detect CSV type if not explicitly specified
     if (type === 'auto') {
       const head = lines.slice(0, 3).join('\n');
       if (/カロリー|たんぱく質|タンパク質|脂質|炭水化物|kcal|protein/i.test(head)) {
@@ -56,7 +117,11 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 1. MEALS CSV (e.g. Asuken / daily nutrition) -> health_meal_nutrition
+    const now = new Date();
+    const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const todayIso = now.toISOString().slice(0, 10);
+
+    // 1. MEALS CSV -> Health (nutrition) + Auto-complete monthly meals task
     if (type === 'meals' || type === 'meal' || type === '食事') {
       const { data } = await supabase.from('lifeplan_kv').select('data').eq('key', MEALS_KV_KEY).maybeSingle();
       const existing = Array.isArray(data?.data) ? (data.data as Record<string, unknown>[]) : [];
@@ -89,49 +154,109 @@ export async function POST(req: NextRequest) {
         data: merged,
         updated_at: new Date().toISOString(),
       });
-      return NextResponse.json({ ok: true, type: 'meals', added, total: merged.length });
+      await markHubTaskDone([`rec_meals_${ym}`]);
+      return NextResponse.json({
+        ok: true,
+        type: 'meals',
+        added,
+        taskCompleted: `rec_meals_${ym}`,
+        message: `🍽️ 食事データ ${added}日分を栄養アプリへ反映＆タスク完了にしました！`,
+      });
     }
 
-    // 2. LIFELOG / THOUGHT CSV -> Podcast Tab (agy_podcast_ops_v2)
+    // 2. DAILY LOG CSV -> BOTH Thinking Map (Lifelog Inbox) AND Podcast Auto-Script (Sun-Sat window via Gemini) + Auto-complete weekly task
     if (type === 'lifelog' || type === 'thought' || type === 'podcast' || type === '思考') {
-      const { data } = await supabase.from('lifeplan_kv').select('data').eq('key', PODCAST_KV_KEY).maybeSingle();
-      const existing = Array.isArray(data?.data) ? (data.data as Record<string, unknown>[]) : [];
-      const existingTitles = new Set(existing.map((e) => String(e.title || '')));
-      let maxNo = existing.reduce((m, e) => Math.max(m, Number(e.epNo || 0)), 0);
       const startIdx = /date|日時|title|タイトル|memo|メモ/i.test(lines[0] || '') ? 1 : 0;
-      const addedItems: Record<string, unknown>[] = [];
+      const sevenDaysAgo = new Date(now.getTime() - 7 * 86400_000).toISOString().slice(0, 10);
 
+      const recentEntries: string[] = [];
+      const allEntries: string[] = [];
       for (let i = startIdx; i < lines.length; i++) {
         const cols = lines[i].split(',').map((c) => c.replace(/^"|"$/g, '').trim());
-        const title = (cols.length >= 2 ? cols[1] || cols[0] : cols[0]).slice(0, 70);
-        const memo = cols.length >= 3 ? cols.slice(2).join(' / ') : cols[0];
-        if (!title || existingTitles.has(title)) continue;
-        existingTitles.add(title);
-        maxNo++;
-        addedItems.push({
-          id: `ep_csv_${Date.now()}_${i}`,
-          epNo: maxNo,
-          title,
-          publishDate: new Date().toISOString().slice(0, 10),
-          status: 'NOT_STARTED',
-          sourceMemo: memo,
-          script: '',
-          ytViews: 0,
-          spotifyPlays: 0,
-          updatedAt: new Date().toISOString(),
-        });
+        const mDate = (cols[0] || '').match(/(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+        const entryDate = mDate ? `${mDate[1]}-${mDate[2].padStart(2, '0')}-${mDate[3].padStart(2, '0')}` : '';
+        const textBody = cols.length >= 2 ? cols.slice(1).join(' / ') : cols[0];
+        if (!textBody) continue;
+        const formatted = entryDate ? `[${entryDate}] ${textBody}` : textBody;
+        allEntries.push(formatted);
+        if (!entryDate || entryDate >= sevenDaysAgo) {
+          recentEntries.push(formatted);
+        }
       }
 
-      const next = [...addedItems, ...existing];
+      const weeklyMemo = (recentEntries.length > 0 ? recentEntries : allEntries.slice(-15)).join('\n');
+
+      // 2a. Auto-generate Mi Vecino Salaryman Spanish Podcast script via Gemini!
+      const generated = await generateWeeklyPodcastWithGemini(weeklyMemo);
+      const { data: podData } = await supabase
+        .from('lifeplan_kv')
+        .select('data')
+        .eq('key', PODCAST_KV_KEY)
+        .maybeSingle();
+      const existingPods = Array.isArray(podData?.data) ? (podData.data as Record<string, unknown>[]) : [];
+      const maxNo = existingPods.reduce((m, e) => Math.max(m, Number(e.epNo || 0)), 0);
+
+      const newEp = {
+        id: `ep_weekly_${Date.now()}`,
+        epNo: maxNo + 1,
+        title: generated?.title || `Weekly Reflection (${todayIso})`,
+        publishDate: todayIso,
+        status: generated ? 'SCRIPTING' : 'NOT_STARTED',
+        sourceMemo: weeklyMemo.slice(0, 2000),
+        script: generated?.script || weeklyMemo,
+        ytViews: 0,
+        spotifyPlays: 0,
+        updatedAt: new Date().toISOString(),
+      };
+
       await supabase.from('lifeplan_kv').upsert({
         key: PODCAST_KV_KEY,
-        data: next,
+        data: [newEp, ...existingPods],
         updated_at: new Date().toISOString(),
       });
-      return NextResponse.json({ ok: true, type: 'lifelog', added: addedItems.length, total: next.length });
+
+      // 2b. Also enqueue into Lifelog Inbox -> Thinking Map!
+      const { data: inboxData } = await supabase
+        .from('lifeplan_kv')
+        .select('data')
+        .eq('key', INBOX_KEY)
+        .maybeSingle();
+      const existingInbox = Array.isArray(inboxData?.data) ? (inboxData.data as Record<string, unknown>[]) : [];
+      const thoughtInboxItem = {
+        id: `thought_${Date.now()}`,
+        dest: 'thought_node',
+        date: todayIso,
+        title: (generated?.title || `週次思考ログ (${todayIso})`).slice(0, 30),
+        note: weeklyMemo.slice(0, 1500),
+        axisDomain: 'AUTO',
+        createdAt: new Date().toISOString(),
+      };
+      await supabase.from('lifeplan_kv').upsert({
+        key: INBOX_KEY,
+        data: [...existingInbox, thoughtInboxItem],
+        updated_at: new Date().toISOString(),
+      });
+
+      // 2c. Mark current Saturday's thought task done
+      const satDate = new Date(now);
+      const diffToSat = (6 - satDate.getDay() + 7) % 7;
+      satDate.setDate(satDate.getDate() + (satDate.getDay() === 0 ? -1 : diffToSat));
+      const satIso = satDate.toISOString().slice(0, 10);
+      await markHubTaskDone([`rec_thought_${satIso}`, `rec_thought_${todayIso}`]);
+
+      return NextResponse.json({
+        ok: true,
+        type: 'lifelog',
+        podcastTitle: newEp.title,
+        aiGenerated: Boolean(generated),
+        queuedToThinkingMap: true,
+        message: generated
+          ? `🎙️ Podcast台本「${newEp.title}」を自動生成＆🧭思考マップへ送信＋週次タスク完了！`
+          : `📥 Daily LogをPodcast＆思考マップへ取り込みました！`,
+      });
     }
 
-    // 3. SHOPPING CSV -> Queue for kaimono-lifelog auto-import
+    // 3. SHOPPING CSV -> Queue + Auto-complete monthly shopping CSV task
     const { data } = await supabase
       .from('lifeplan_kv')
       .select('data')
@@ -150,7 +275,13 @@ export async function POST(req: NextRequest) {
       data: next,
       updated_at: new Date().toISOString(),
     });
-    return NextResponse.json({ ok: true, type: 'shopping', rowCount: lines.length });
+    await markHubTaskDone([`rec_shop_${ym}`]);
+    return NextResponse.json({
+      ok: true,
+      type: 'shopping',
+      rowCount: lines.length,
+      message: `🍎 買い物CSV (${lines.length}行) を同期キューへ追加＆タスク完了にしました！`,
+    });
   } catch (e) {
     return NextResponse.json({ ok: false, error: String(e) }, { status: 500 });
   }

@@ -435,6 +435,24 @@ export default function HomeTab({
       supabase
         .from('lifeplan_kv')
         .select('data')
+        .eq('key', 'agy_hub_done_overrides_v1')
+        .maybeSingle()
+        .then(
+          ({ data }) => {
+            if (data?.data && typeof data.data === 'object') {
+              setDoneOverrides((prev) => {
+                const merged = { ...prev, ...(data.data as Record<string, boolean>) };
+                try { localStorage.setItem('agy_hub_cal_done_v1', JSON.stringify(merged)); } catch {}
+                return merged;
+              });
+            }
+          },
+          () => {}
+        );
+
+      supabase
+        .from('lifeplan_kv')
+        .select('data')
         .eq('key', CALENDAR_KV_KEY)
         .maybeSingle()
         .then(
@@ -764,33 +782,51 @@ export default function HomeTab({
           </div>
         </div>
 
-        {/* やっていないタスク一覧（未完了リスト） */}
-        <div className="pt-2 border-t flex flex-wrap items-center gap-1.5" style={{ borderColor: 'var(--border)' }}>
-          <span className="text-xs font-black" style={{ color: overdueTasks.length > 0 ? 'var(--f1-soft)' : 'var(--zelda-gold)' }}>
-            🚨 未完了タスク ({pendingTasks.length}件):
-          </span>
+        {/* やっていないタスク一覧（未完了リスト — 大きめアイコン＆高コントラスト強調） */}
+        <div
+          className="p-3 rounded-lg border-2 space-y-2"
+          style={{
+            background: overdueTasks.length > 0 ? 'rgba(239,68,68,0.12)' : 'rgba(217,168,78,0.10)',
+            borderColor: overdueTasks.length > 0 ? 'var(--f1-soft)' : 'var(--zelda-gold)',
+          }}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-black flex items-center gap-1.5" style={{ color: overdueTasks.length > 0 ? '#fca5a5' : 'var(--zelda-gold)' }}>
+              <span className="text-lg">{overdueTasks.length > 0 ? '🚨' : '📌'}</span>
+              未完了タスク ({pendingTasks.length}件){overdueTasks.length > 0 ? ` — 期限超過 ${overdueTasks.length}件！` : ''}
+            </span>
+            <span className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
+              クリックで完了 / iPhoneからCSV共有すると自動で完了になります
+            </span>
+          </div>
           {pendingTasks.length === 0 ? (
-            <span className="text-[11px] font-bold" style={{ color: 'var(--zelda-zonai)' }}>✓ この月のタスクはすべて完了！</span>
+            <div className="text-xs font-black" style={{ color: 'var(--zelda-zonai)' }}>✓ この月のタスクはすべて完了！</div>
           ) : (
-            pendingTasks.map((t) => {
-              const isOverdue = t.date < TODAY_ISO;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => toggleCalTaskDone(t)}
-                  title="クリックで完了にする"
-                  className="px-2 py-0.5 rounded border text-[11px] font-extrabold transition hover:opacity-80"
-                  style={{
-                    background: isOverdue ? 'rgba(239,68,68,0.2)' : 'rgba(217,168,78,0.14)',
-                    borderColor: isOverdue ? 'var(--f1-soft)' : 'var(--zelda-gold)',
-                    color: isOverdue ? '#fca5a5' : 'var(--text)',
-                  }}
-                >
-                  {isOverdue ? '🚨' : '⏳'} {t.date.slice(5)} {t.icon} {t.label}
-                </button>
-              );
-            })
+            <div className="flex flex-wrap gap-2">
+              {pendingTasks.map((t) => {
+                const isOverdue = t.date < TODAY_ISO;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => toggleCalTaskDone(t)}
+                    title="クリックで完了にする"
+                    className="px-3 py-2 rounded-lg border-2 text-xs font-black transition hover:scale-[1.02] flex items-center gap-2 shadow-sm"
+                    style={{
+                      background: isOverdue ? 'rgba(220,38,38,0.28)' : 'rgba(217,168,78,0.22)',
+                      borderColor: isOverdue ? '#f87171' : 'var(--zelda-gold)',
+                      color: isOverdue ? '#fee2e2' : 'var(--text)',
+                    }}
+                  >
+                    <span className="text-xl leading-none">{t.icon}</span>
+                    <span className="text-left">
+                      <span className="block text-[10px] opacity-85">{isOverdue ? '🚨 期限超過' : '⏳ 予定'} {t.date.slice(5)}</span>
+                      <span className="block text-xs font-black">{t.label}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           )}
         </div>
       </div>
@@ -877,20 +913,22 @@ export default function HomeTab({
                   </button>
                 </div>
 
-                <div className="space-y-1 mt-1">
+                <div className="space-y-1.5 mt-1.5">
                   {dayItems.map((it) => (
                     <div key={it.id} className="flex items-center gap-0.5">
                       <button
                         type="button"
                         onClick={() => toggleCalTaskDone(it)}
                         title={`${it.label} (${it.targetApp}) — クリックで完了切替`}
-                        className={`flex-1 text-left text-[10.5px] font-extrabold px-1.5 py-0.5 rounded truncate ${it.done ? 'line-through opacity-55' : ''}`}
+                        className={`flex-1 text-left text-[11px] font-black px-1.5 py-1 rounded flex items-center gap-1.5 ${it.done ? 'line-through opacity-45' : 'shadow-sm'}`}
                         style={{
-                          background: it.done ? 'rgba(0,0,0,0.2)' : iso < TODAY_ISO ? 'rgba(239,68,68,0.28)' : 'rgba(217,168,78,0.2)',
-                          borderLeft: `3px solid ${it.done ? 'var(--border)' : iso < TODAY_ISO ? 'var(--f1-soft)' : 'var(--zelda-gold)'}`,
+                          background: it.done ? 'rgba(0,0,0,0.2)' : iso < TODAY_ISO ? 'rgba(220,38,38,0.34)' : 'rgba(217,168,78,0.26)',
+                          borderLeft: `4px solid ${it.done ? 'var(--border)' : iso < TODAY_ISO ? '#f87171' : 'var(--zelda-gold)'}`,
+                          color: it.done ? 'var(--text-muted)' : iso < TODAY_ISO ? '#fee2e2' : 'var(--text)',
                         }}
                       >
-                        {it.done ? '✓ ' : ''}{it.icon} {it.label}
+                        <span className="text-base leading-none shrink-0">{it.done ? '✅' : it.icon}</span>
+                        <span className="truncate">{it.label}</span>
                       </button>
                       <button
                         type="button"
@@ -1430,19 +1468,24 @@ export default function HomeTab({
                           type="button"
                           onClick={async () => {
                             try {
-                              const safeName = p.itemName.replace(/,/g, ' ');
-                              const safeStore = p.store.replace(/,/g, ' ');
-                              const csv = `購入日,店名,商品名,金額\n${p.date},${safeStore},${safeName},${p.netAmount ?? p.amount}`;
-                              const res = await fetch('http://127.0.0.1:8788/api/import-csv', {
+                              const res = await fetch('/api/gmail/approve', {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ csv_text: csv }),
+                                body: JSON.stringify({
+                                  purchaseId: p.id,
+                                  dest: 'pantry',
+                                  date: p.date,
+                                  store: p.store,
+                                  title: p.itemName,
+                                  amount: p.netAmount ?? p.amount,
+                                }),
                               });
-                              if (!res.ok) throw new Error('Lifelog server error');
-                              await dismissQueueItem(p.id);
-                              notify(`🍎 「${p.itemName.slice(0, 20)}」を買い物詳細へ承認・蓄積しました！`);
+                              const d = await res.json();
+                              if (!res.ok || !d?.ok) throw new Error(d?.error || 'approve error');
+                              setEmailPurchases((prev) => prev.filter((x) => x.id !== p.id));
+                              notify(`🍎 「${p.itemName.slice(0, 20)}」を買い物詳細へ承認しました！（Lifelogへ自動反映）`);
                             } catch {
-                              notify('⚠️ Lifelogローカル(8788)が起動中か確認してください');
+                              notify('⚠️ 承認の保存に失敗しました');
                             }
                           }}
                           className="px-2.5 py-1 rounded border font-black text-[10.5px]"
@@ -1454,28 +1497,24 @@ export default function HomeTab({
                           type="button"
                           onClick={async () => {
                             try {
-                              const isShoes = /スニーカー|靴|シューズ|ブーツ|サンダル/i.test(p.itemName);
-                              const isBag = /バッグ|バック|リュック|トート|財布|ウォレット|ポーチ/i.test(p.itemName);
-                              const isCloth = /シャツ|パンツ|ジャケット|コート|ニット|スウェット|服|パーカー|デニム/i.test(p.itemName);
-                              const assetType = isShoes ? 'SHOES' : isBag ? 'BAG' : isCloth ? 'CLOTHING' : 'APPLIANCE';
-                              const res = await fetch('http://127.0.0.1:8788/api/assets/create', {
+                              const res = await fetch('/api/gmail/approve', {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
                                 body: JSON.stringify({
-                                  asset_name: p.itemName,
-                                  asset_type: assetType,
-                                  brand_or_author: p.store,
-                                  acquired_date: p.date,
-                                  acquisition_cost: p.netAmount ?? p.amount,
-                                  latest_resale_price: Math.round((p.netAmount ?? p.amount) * 0.4),
-                                  season: 'ALL_SEASON',
+                                  purchaseId: p.id,
+                                  dest: 'gear',
+                                  date: p.date,
+                                  store: p.store,
+                                  title: p.itemName,
+                                  amount: p.netAmount ?? p.amount,
                                 }),
                               });
-                              if (!res.ok) throw new Error('Lifelog server error');
-                              await dismissQueueItem(p.id);
-                              notify(`⚔️ 「${p.itemName.slice(0, 20)}」を持ち物ポーチへ登録しました！`);
+                              const d = await res.json();
+                              if (!res.ok || !d?.ok) throw new Error(d?.error || 'approve error');
+                              setEmailPurchases((prev) => prev.filter((x) => x.id !== p.id));
+                              notify(`⚔️ 「${p.itemName.slice(0, 20)}」を持ち物ポーチへ登録しました！（Lifelogへ自動反映）`);
                             } catch {
-                              notify('⚠️ Lifelogローカル(8788)が起動中か確認してください');
+                              notify('⚠️ 持ち物ポーチへの登録に失敗しました');
                             }
                           }}
                           className="px-2.5 py-1 rounded border font-black text-[10.5px]"
@@ -1487,22 +1526,24 @@ export default function HomeTab({
                           type="button"
                           onClick={async () => {
                             try {
-                              const res = await fetch('http://127.0.0.1:8788/api/books/quick-add', {
+                              const res = await fetch('/api/gmail/approve', {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
                                 body: JSON.stringify({
+                                  purchaseId: p.id,
+                                  dest: 'book_unread',
+                                  date: p.date,
+                                  store: p.store,
                                   title: p.itemName,
-                                  author: p.store,
-                                  price: p.netAmount ?? p.amount,
-                                  reading_status: 'FINISHED',
-                                  acquired_date: p.date,
+                                  amount: p.netAmount ?? p.amount,
                                 }),
                               });
-                              if (!res.ok) throw new Error('Lifelog server error');
-                              await dismissQueueItem(p.id);
-                              notify(`📖 「${p.itemName.slice(0, 20)}」を読んだ本として読書図鑑へ登録しました！`);
+                              const d = await res.json();
+                              if (!res.ok || !d?.ok) throw new Error(d?.error || 'approve error');
+                              setEmailPurchases((prev) => prev.filter((x) => x.id !== p.id));
+                              notify(`📕 「${p.itemName.slice(0, 20)}」を積読として読書図鑑へ登録しました！`);
                             } catch {
-                              notify('⚠️ Lifelogローカル(8788)が起動中か確認してください');
+                              notify('⚠️ 読書図鑑への登録に失敗しました');
                             }
                           }}
                           className="px-2.5 py-1 rounded border font-black text-[10.5px]"
@@ -1512,7 +1553,7 @@ export default function HomeTab({
                             background: p.isBook ? 'var(--zelda-cyan)' : 'rgba(106,174,192,0.14)',
                           }}
                         >
-                          📖 読んだ本として読書図鑑へ登録
+                          📕 積読として読書図鑑へ
                         </button>
                         <button
                           type="button"
