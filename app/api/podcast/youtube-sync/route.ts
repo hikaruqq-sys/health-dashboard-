@@ -8,6 +8,26 @@ export interface YouTubeVideoStat {
   normalizedTitle: string;
   views: number;
   publishedText: string;
+  publishDate: string; // YYYY-MM-DD estimated from publishedText
+  channelOrder: number;
+}
+
+function estimatePublishDate(publishedText: string, indexFallback: number): string {
+  const now = new Date();
+  const s = (publishedText || '').toLowerCase();
+  let daysAgo = indexFallback * 7;
+  const m = s.match(/(\d+)\s*(minute|hour|day|d|week|w|month|mo|year|y)/i);
+  if (m) {
+    const n = Number(m[1]);
+    const u = m[2].toLowerCase();
+    if (u.startsWith('minute') || u.startsWith('hour')) daysAgo = 0;
+    else if (u === 'd' || u.startsWith('day')) daysAgo = n;
+    else if (u === 'w' || u.startsWith('week')) daysAgo = n * 7;
+    else if (u === 'mo' || u.startsWith('month')) daysAgo = n * 30;
+    else if (u === 'y' || u.startsWith('year')) daysAgo = n * 365;
+  }
+  const dt = new Date(now.getTime() - daysAgo * 86400_000);
+  return dt.toISOString().slice(0, 10);
 }
 
 function parseViewCount(raw: string): number {
@@ -92,12 +112,15 @@ export async function GET() {
           }
         }
         if (videoId && title) {
+          const pubText = parts[1] || '';
           rawVideos.push({
             videoId,
             title: title.normalize('NFC'),
             normalizedTitle: normalizeTitle(title),
             views: parseViewCount(parts[0] || '0'),
-            publishedText: parts[1] || '',
+            publishedText: pubText,
+            publishDate: estimatePublishDate(pubText, rawVideos.length),
+            channelOrder: rawVideos.length,
           });
         }
       }
