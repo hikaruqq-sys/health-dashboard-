@@ -169,7 +169,7 @@ export async function POST(req: NextRequest) {
         data: merged,
         updated_at: new Date().toISOString(),
       });
-      await markHubTaskDone([`rec_meals_${ym}`]);
+      await markHubTaskDone([`rec_meals_${ym}`, `rec_health_${ym}`]);
       return NextResponse.json({
         ok: true,
         type: 'meals',
@@ -290,7 +290,7 @@ export async function POST(req: NextRequest) {
       data: next,
       updated_at: new Date().toISOString(),
     });
-    await markHubTaskDone([`rec_shop_${ym}`]);
+    await markHubTaskDone([`rec_shop_${ym}`, `rec_shopping_${ym}`]);
     return NextResponse.json({
       ok: true,
       type: 'shopping',

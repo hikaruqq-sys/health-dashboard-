@@ -92,13 +92,14 @@ export async function POST(req: NextRequest) {
         );
         const result = await uploadRes.json().catch(() => ({}));
         if (uploadRes.ok && result?.ok) {
+          const detected = result.type || result.detectedType || 'shopping';
           const kind =
-            result.detectedType === 'meals'
+            detected === 'meals'
               ? '🍽 食事データ → Health（栄養アプリ）'
-              : result.detectedType === 'lifelog'
+              : detected === 'lifelog'
               ? '🎙️ Life Log → 思考マップ要約＆Podcast台本'
               : '🍎 買い物データ → Lifelog（持ち物・自己分析）';
-          const detail = result.message || `${result.importedCount ?? ''}件を反映しました`;
+          const detail = result.message || `${result.importedCount ?? result.added ?? result.rowCount ?? ''}件を反映しました`;
           await replyLine(replyToken, [
             {
               type: 'text',
