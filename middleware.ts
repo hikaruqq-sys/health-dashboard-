@@ -19,9 +19,25 @@ const WIDGET_SECRET = process.env.WIDGET_SECRET || "0a0b42d75ffabbd9acd1e5fa2fe8
 export function middleware(req: NextRequest) {
   const pathname = req.nextUrl.pathname;
 
-  // 1. TANITA OAuth callback はリダイレクト処理のため除外
-  if (pathname === "/api/auth/callback") {
+  // 1. TANITA OAuth callback & LINE Webhook (HMAC-SHA256署名検証をルート内で実施) はBasic認証から除外
+  if (pathname === "/api/auth/callback" || pathname === "/api/line/webhook") {
     return NextResponse.next();
+  }
+
+  // 1b. Vercel Cron からの /api/line/notify-tasks 実行を許可
+  if (pathname === "/api/line/notify-tasks") {
+    const cronSecret = process.env.CRON_SECRET;
+    const authHeader = req.headers.get("authorization");
+    const isVercelCron = Boolean(req.headers.get("x-vercel-cron"));
+    const key = req.nextUrl.searchParams.get("key") || req.headers.get("x-api-key");
+    if (
+      isVercelCron ||
+      key === WIDGET_SECRET ||
+      authHeader === `Bearer ${WIDGET_SECRET}` ||
+      (cronSecret && authHeader === `Bearer ${cronSecret}`)
+    ) {
+      return NextResponse.next();
+    }
   }
 
   // 2. ウィジェット・食事同期・iPhone連携・Gmail連携APIはシークレットキーで認証通過可能
