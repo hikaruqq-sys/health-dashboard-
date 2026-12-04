@@ -8,6 +8,9 @@ import {
   replyLine,
   verifyLineSignature,
 } from '@/lib/line';
+import { answerWithPersonalAI } from '@/lib/line-ai';
+
+export const maxDuration = 30;
 
 const WIDGET_SECRET = process.env.WIDGET_SECRET || '0a0b42d75ffabbd9acd1e5fa2fe80df0';
 
@@ -148,21 +151,19 @@ export async function POST(req: NextRequest) {
           {
             type: 'text',
             text:
-              '🤖 Life Hub Bot 使い方\n\n' +
-              '1️⃣ 「タスク」と送信\n→ 未完了タスクをカード表示＆ワンタップで完了\n\n' +
-              '2️⃣ CSVファイルをそのまま送信\n→ 食事 / Life Log（思考＆Podcast台本）/ 買い物 を自動判別して各アプリへ保存＆タスク完了\n\n' +
+              '🤖 rio（専属AIアシスタント）使い方\n\n' +
+              '1️⃣ 「タスク」と送信\n→ 未完了タスクをカード表示＆実行ページ直行・ワンタップ完了\n\n' +
+              '2️⃣ 自由に相談・分析を依頼\n・例：「10月の支出分析して」\n・例：「今どんな靴やアウター持ってる？」\n・例：「最近の感情や思考の傾向から気づきを教えて」\n・例：「最近観た作品や本の傾向は？」\n\n' +
+              '3️⃣ CSVファイルを送信\n→ 食事 / Life Log / 買い物 を自動判別して各アプリへ保存＆タスク完了\n\n' +
               '⏰ 毎朝8:00に未完了タスクがある日だけ自動通知します！',
           },
         ]);
         continue;
       }
 
-      await replyLine(replyToken, [
-        {
-          type: 'text',
-          text: '「タスク」と送ると未完了タスクを確認できます。\nCSVファイル（食事 / Life Log / 買い物）を送ると自動で各アプリへ取り込みます！',
-        },
-      ]);
+      // 4. 自由な質問・分析・振り返りは Gemini 2.5 Flash + Supabase実データで回答！
+      const aiReply = await answerWithPersonalAI(txt);
+      await replyLine(replyToken, [{ type: 'text', text: aiReply }]);
     }
   }
 
