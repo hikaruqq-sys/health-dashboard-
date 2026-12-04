@@ -40,10 +40,11 @@ export function middleware(req: NextRequest) {
     }
   }
 
-  // 2. ウィジェット・食事同期・iPhone連携・Gmail連携APIはシークレットキーで認証通過可能
+  // 2. ウィジェット・食事同期・iPhone連携・Gmail連携・LINEからのCSVアップロードページはシークレットキーで認証通過可能
   if (
     pathname === "/api/widget" ||
     pathname === "/api/meals/sync" ||
+    pathname === "/upload" ||
     pathname.startsWith("/api/iphone/") ||
     pathname.startsWith("/api/gmail/")
   ) {

@@ -88,13 +88,41 @@ export async function fetchLineFileText(messageId: string): Promise<string> {
   return utf8;
 }
 
+const WIDGET_SECRET = process.env.WIDGET_SECRET || '0a0b42d75ffabbd9acd1e5fa2fe80df0';
+
+function resolveTaskAction(task: { id: string; label: string; targetApp: string }): { url: string; buttonLabel: string; isCsv: boolean } {
+  const txt = `${task.id} ${task.label} ${task.targetApp}`;
+  const baseUpload = `https://health-dashboard-dusky-xi.vercel.app/upload?key=${encodeURIComponent(WIDGET_SECRET)}&openExternalBrowser=1`;
+
+  if (/買い物.*CSV|rec_shopping|rec_shop/i.test(txt)) {
+    return { url: `${baseUpload}&type=shopping`, buttonLabel: '📤 CSVを選ぶ', isCsv: true };
+  }
+  if (/食事.*CSV|TANITA|rec_health|rec_meals/i.test(txt)) {
+    return { url: `${baseUpload}&type=meals`, buttonLabel: '📤 CSVを選ぶ', isCsv: true };
+  }
+  if (/思考.*CSV|Daily\s*Log|rec_thought/i.test(txt)) {
+    return { url: `${baseUpload}&type=lifelog`, buttonLabel: '📤 CSVを選ぶ', isCsv: true };
+  }
+  if (/Stocks|決算/i.test(txt)) {
+    return { url: 'https://money-dashboard-iota-three.vercel.app/companies', buttonLabel: '🏢 決算ページ', isCsv: false };
+  }
+  if (/Macro|経済|雇用統計|10年債|CPI|短観/i.test(txt)) {
+    return { url: 'https://money-dashboard-iota-three.vercel.app/economics', buttonLabel: '📈 経済ページ', isCsv: false };
+  }
+  if (/Budget|MoneyForward|MF/i.test(txt)) {
+    return { url: 'https://money-dashboard-iota-three.vercel.app/budget', buttonLabel: '🧾 家計ページ', isCsv: false };
+  }
+  if (/Assets/i.test(txt)) {
+    return { url: 'https://money-dashboard-iota-three.vercel.app/assets', buttonLabel: '💰 資産ページ', isCsv: false };
+  }
+  if (/Tennis/i.test(txt)) {
+    return { url: 'https://tennis-score-pi.vercel.app', buttonLabel: '🎾 テニス開く', isCsv: false };
+  }
+  return { url: 'https://health-dashboard-dusky-xi.vercel.app', buttonLabel: '🔗 開く', isCsv: false };
+}
+
 function targetAppToUrl(targetApp: string): string {
-  if (/Stocks|決算/i.test(targetApp)) return 'https://money-dashboard-iota-three.vercel.app/companies';
-  if (/Macro|経済/i.test(targetApp)) return 'https://money-dashboard-iota-three.vercel.app/economics';
-  if (/Budget|MF/i.test(targetApp)) return 'https://money-dashboard-iota-three.vercel.app/budget';
-  if (/Assets/i.test(targetApp)) return 'https://money-dashboard-iota-three.vercel.app/assets';
-  if (/Tennis/i.test(targetApp)) return 'https://tennis-score-pi.vercel.app';
-  return 'https://health-dashboard-dusky-xi.vercel.app';
+  return resolveTaskAction({ id: '', label: '', targetApp }).url;
 }
 
 function generateRecurringTasksForMonth(year: number, month: number): Omit<LineHubTask, 'overdue' | 'url'>[] {
@@ -226,52 +254,79 @@ export async function markTaskDoneInSupabase(taskId: string): Promise<boolean> {
 
 export function buildTasksFlexMessage(tasks: LineHubTask[], todayIso = getJstTodayIso()) {
   const shown = tasks.slice(0, 8);
-  const rows = shown.map((t) => ({
-    type: 'box',
-    layout: 'horizontal',
-    spacing: 'sm',
-    alignItems: 'center',
-    paddingAll: '8px',
-    backgroundColor: t.overdue ? '#3a2420' : '#332d26',
-    cornerRadius: '8px',
-    contents: [
-      {
-        type: 'box',
-        layout: 'vertical',
-        flex: 4,
-        contents: [
-          {
-            type: 'text',
-            text: `${t.icon} ${t.label}`,
-            size: 'sm',
-            weight: 'bold',
-            color: '#f5ede0',
-            wrap: true,
+  const rows = shown.map((t) => {
+    const act = resolveTaskAction(t);
+    return {
+      type: 'box',
+      layout: 'vertical',
+      spacing: 'sm',
+      paddingAll: '10px',
+      backgroundColor: t.overdue ? '#3a2420' : '#332d26',
+      cornerRadius: '10px',
+      contents: [
+        {
+          type: 'box',
+          layout: 'vertical',
+          action: {
+            type: 'uri',
+            label: act.buttonLabel,
+            uri: act.url,
           },
-          {
-            type: 'text',
-            text: `${t.date}${t.overdue ? ' ⚠️期限超過' : ' · 本日'}`,
-            size: 'xs',
-            color: t.overdue ? '#f59e0b' : '#b8aa98',
-            margin: 'xs',
-          },
-        ],
-      },
-      {
-        type: 'button',
-        style: 'primary',
-        color: '#2f855a',
-        height: 'sm',
-        flex: 2,
-        action: {
-          type: 'postback',
-          label: '完了',
-          data: `action=complete_task&id=${encodeURIComponent(t.id)}&label=${encodeURIComponent(t.label.slice(0, 24))}`,
-          displayText: `✅ 「${t.label}」を完了にしました`,
+          contents: [
+            {
+              type: 'text',
+              text: `${t.icon} ${t.label}`,
+              size: 'sm',
+              weight: 'bold',
+              color: '#f5ede0',
+              wrap: true,
+            },
+            {
+              type: 'text',
+              text: `${t.date}${t.overdue ? ' ⚠️期限超過' : ' · 本日'} · ${t.targetApp}`,
+              size: 'xs',
+              color: t.overdue ? '#f59e0b' : '#b8aa98',
+              margin: 'xs',
+            },
+          ],
         },
-      },
-    ],
-  }));
+        {
+          type: 'box',
+          layout: 'horizontal',
+          spacing: 'sm',
+          contents: [
+            {
+              type: 'button',
+              style: 'primary',
+              color: act.isCsv ? '#c69236' : '#3a7ca5',
+              height: 'sm',
+              flex: 3,
+              action: {
+                type: 'uri',
+                label: act.buttonLabel,
+                uri: act.url,
+              },
+            },
+            {
+              type: 'button',
+              style: 'primary',
+              color: '#2f855a',
+              height: 'sm',
+              flex: 2,
+              action: {
+                type: 'postback',
+                label: '✅ 完了',
+                data: `action=complete_task&id=${encodeURIComponent(t.id)}&label=${encodeURIComponent(t.label.slice(0, 24))}`,
+                displayText: `✅ 「${t.label}」を完了にしました`,
+              },
+            },
+          ],
+        },
+      ],
+    };
+  });
+
+  const quickUploadUrl = `https://health-dashboard-dusky-xi.vercel.app/upload?type=auto&key=${encodeURIComponent(WIDGET_SECRET)}&openExternalBrowser=1`;
 
   return {
     type: 'flex',
@@ -296,7 +351,7 @@ export function buildTasksFlexMessage(tasks: LineHubTask[], todayIso = getJstTod
           },
           {
             type: 'text',
-            text: `${todayIso} 時点 · タップでそのまま完了にできます`,
+            text: `${todayIso} 時点 · 各タスクから実行ページへ直行できます`,
             size: 'xs',
             color: '#b8aa98',
             margin: 'xs',
@@ -311,16 +366,27 @@ export function buildTasksFlexMessage(tasks: LineHubTask[], todayIso = getJstTod
       },
       footer: {
         type: 'box',
-        layout: 'vertical',
-        spacing: 'xs',
+        layout: 'horizontal',
+        spacing: 'sm',
         contents: [
+          {
+            type: 'button',
+            style: 'primary',
+            color: '#c69236',
+            height: 'sm',
+            action: {
+              type: 'uri',
+              label: '📤 CSVを送る',
+              uri: quickUploadUrl,
+            },
+          },
           {
             type: 'button',
             style: 'secondary',
             height: 'sm',
             action: {
               type: 'uri',
-              label: 'Life Hub を開く',
+              label: 'Life Hub',
               uri: 'https://health-dashboard-dusky-xi.vercel.app',
             },
           },
