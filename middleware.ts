@@ -24,11 +24,14 @@ export function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  // 1b. Vercel Cron からの /api/line/notify-tasks 実行を許可
+  // 1b. Vercel Cron からの /api/line/notify-tasks 実行を許可（Vercel Cron は User-Agent: vercel-cron/1.0 を送信）
   if (pathname === "/api/line/notify-tasks") {
     const cronSecret = process.env.CRON_SECRET;
     const authHeader = req.headers.get("authorization");
-    const isVercelCron = Boolean(req.headers.get("x-vercel-cron"));
+    const ua = req.headers.get("user-agent") || "";
+    const isVercelCron =
+      Boolean(req.headers.get("x-vercel-cron")) ||
+      ua.toLowerCase().includes("vercel-cron");
     const key = req.nextUrl.searchParams.get("key") || req.headers.get("x-api-key");
     if (
       isVercelCron ||

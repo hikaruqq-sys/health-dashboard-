@@ -5,6 +5,9 @@ import {
   loadPendingHubTasks,
   pushLine,
 } from '@/lib/line';
+import { supabase } from '@/lib/supabase';
+
+const LAST_NOTIFY_KEY = 'agy_line_last_notified_date_v1';
 
 export async function GET(req: NextRequest) {
   try {
@@ -15,6 +18,24 @@ export async function GET(req: NextRequest) {
 
     const todayIso = getJstTodayIso();
     const force = req.nextUrl.searchParams.get('force') === '1';
+
+    // 1日1回ガード（force=1以外で同日送信済みなら重複送信しない）
+    if (!force && supabase) {
+      const { data: lastRes } = await supabase
+        .from('lifeplan_kv')
+        .select('data')
+        .eq('key', LAST_NOTIFY_KEY)
+        .maybeSingle();
+      if (lastRes?.data === todayIso) {
+        return NextResponse.json({
+          ok: true,
+          sent: false,
+          today: todayIso,
+          reason: 'already_notified_today',
+        });
+      }
+    }
+
     const pending = await loadPendingHubTasks(todayIso);
 
     if (pending.length === 0 && !force) {
@@ -41,6 +62,14 @@ export async function GET(req: NextRequest) {
         { ok: false, error: 'LINE push failed', status: res.status, detail: res.detail },
         { status: 502 }
       );
+    }
+
+    if (supabase) {
+      await supabase.from('lifeplan_kv').upsert({
+        key: LAST_NOTIFY_KEY,
+        data: todayIso,
+        updated_at: new Date().toISOString(),
+      });
     }
 
     return NextResponse.json({
