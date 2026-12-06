@@ -151,14 +151,17 @@ function generateRecurringTasksForMonth(year: number, month: number): Omit<LineH
   if (new Date(year, month - 1, 1).getDay() === 5) firstFri = 1;
   if (new Date(year, month - 1, 1).getDay() === 0) firstSun = 1;
 
+  const hasExactEcon = ym === '2026-12';
   const list: Omit<LineHubTask, 'overdue' | 'url'>[] = [
     { id: `rec_yield_${ym}`, date: fmt(1), icon: '🏦', label: '日米10年債(月初)', targetApp: 'Money: Macro', done: fmt(1) < '2026-11-28' },
-    { id: `rec_nfp_${ym}`, date: fmt(firstFri), icon: '💼', label: '米雇用統計・失業率', targetApp: 'Money: Macro', done: fmt(firstFri) < '2026-11-28' },
-    { id: `rec_shopping_${ym}`, date: fmt(firstSat), icon: '🍎', label: '買い物詳細CSV取込', targetApp: 'Lifelog: Pantry', done: fmt(firstSat) < '2026-11-28' },
+    ...(!hasExactEcon
+      ? [{ id: `rec_nfp_${ym}`, date: fmt(firstFri), icon: '💼', label: '米雇用統計・失業率', targetApp: 'Money: Macro', done: fmt(firstFri) < '2026-11-28' }]
+      : []),
     { id: `rec_health_${ym}`, date: fmt(firstSun), icon: '⚖️', label: 'TANITA体重・食事CSV', targetApp: 'Life: Health', done: fmt(firstSun) < '2026-11-28' },
     { id: `rec_mf_${ym}`, date: fmt(firstSun), icon: '🧾', label: 'MoneyForward取込', targetApp: 'Money: Budget', done: fmt(firstSun) < '2026-11-28' },
-    { id: `rec_cpi_${ym}`, date: fmt(Math.min(12, daysInMonth)), icon: '📈', label: '米CPI・コアPPI確認', targetApp: 'Money: Macro', done: fmt(12) < '2026-11-28' },
-    { id: `rec_media_${ym}`, date: fmt(lastSun), icon: '🎬', label: 'Netflix/Prime視聴記録', targetApp: 'Lifelog: Books', done: fmt(lastSun) < '2026-11-28' },
+    ...(!hasExactEcon
+      ? [{ id: `rec_cpi_${ym}`, date: fmt(Math.min(12, daysInMonth)), icon: '📈', label: '米CPI・コアPPI確認', targetApp: 'Money: Macro', done: fmt(12) < '2026-11-28' }]
+      : []),
   ];
 
   allSats.forEach((satDay, idx) => {

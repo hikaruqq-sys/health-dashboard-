@@ -141,6 +141,7 @@ function generateRecurringTasksForMonth(year: number, month: number): HubCalenda
   if (new Date(year, month - 1, 1).getDay() === 5) firstFri = 1;
   if (new Date(year, month - 1, 1).getDay() === 0) firstSun = 1;
 
+  const hasExactEcon = ym === '2026-12';
   const list: HubCalendarTask[] = [
     {
       id: `rec_yield_${ym}`,
@@ -153,28 +154,21 @@ function generateRecurringTasksForMonth(year: number, month: number): HubCalenda
       done: fmt(1) < '2026-11-28',
       recurrence: '毎月1日',
     },
-    {
-      id: `rec_nfp_${ym}`,
-      date: fmt(firstFri),
-      icon: '💼',
-      label: '米雇用統計・失業率',
-      targetApp: 'Money: Macro',
-      kvKey: `nfp_${ym}`,
-      category: 'econ',
-      done: fmt(firstFri) < '2026-11-28',
-      recurrence: '毎月第1金曜',
-    },
-    {
-      id: `rec_shopping_${ym}`,
-      date: fmt(firstSat),
-      icon: '🍎',
-      label: '買い物詳細CSV取込',
-      targetApp: 'Lifelog: Pantry',
-      kvKey: `shopping_csv_${ym}`,
-      category: 'csv',
-      done: fmt(firstSat) < '2026-11-28',
-      recurrence: '毎月第1土曜',
-    },
+    ...(!hasExactEcon
+      ? [
+          {
+            id: `rec_nfp_${ym}`,
+            date: fmt(firstFri),
+            icon: '💼',
+            label: '米雇用統計・失業率',
+            targetApp: 'Money: Macro',
+            kvKey: `nfp_${ym}`,
+            category: 'econ' as const,
+            done: fmt(firstFri) < '2026-11-28',
+            recurrence: '毎月第1金曜',
+          },
+        ]
+      : []),
     {
       id: `rec_health_${ym}`,
       date: fmt(firstSun),
@@ -197,28 +191,21 @@ function generateRecurringTasksForMonth(year: number, month: number): HubCalenda
       done: fmt(firstSun) < '2026-11-28',
       recurrence: '毎月第1日曜',
     },
-    {
-      id: `rec_cpi_${ym}`,
-      date: fmt(Math.min(12, daysInMonth)),
-      icon: '📈',
-      label: '米CPI・コアPPI確認',
-      targetApp: 'Money: Macro',
-      kvKey: `cpi_${ym}`,
-      category: 'econ',
-      done: fmt(12) < '2026-11-28',
-      recurrence: '毎月12日頃',
-    },
-    {
-      id: `rec_media_${ym}`,
-      date: fmt(lastSun),
-      icon: '🎬',
-      label: 'Netflix/Prime視聴記録',
-      targetApp: 'Lifelog: Books',
-      kvKey: `media_watch_${ym}`,
-      category: 'media',
-      done: false,
-      recurrence: '月末最終日曜',
-    },
+    ...(!hasExactEcon
+      ? [
+          {
+            id: `rec_cpi_${ym}`,
+            date: fmt(Math.min(12, daysInMonth)),
+            icon: '📈',
+            label: '米CPI・コアPPI確認',
+            targetApp: 'Money: Macro',
+            kvKey: `cpi_${ym}`,
+            category: 'econ' as const,
+            done: fmt(12) < '2026-11-28',
+            recurrence: '毎月12日頃',
+          },
+        ]
+      : []),
   ];
 
   // 毎週土曜日：iPhone思考メモCSV → Podcast運用テーブル
