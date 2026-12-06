@@ -783,7 +783,7 @@ export default function HomeTab({
               未完了タスク ({pendingTasks.length}件){overdueTasks.length > 0 ? ` — 期限超過 ${overdueTasks.length}件！` : ''}
             </span>
             <span className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-              クリックで完了 / iPhoneからCSV共有すると自動で完了になります
+              クリックで該当ページへ移動 / 右の ✓ で完了
             </span>
           </div>
           {pendingTasks.length === 0 ? (
@@ -792,25 +792,65 @@ export default function HomeTab({
             <div className="flex flex-wrap gap-2">
               {pendingTasks.map((t) => {
                 const isOverdue = t.date < TODAY_ISO;
+                const matchedApp = INITIAL_APPS.find((a) => a.name === t.targetApp);
+                const openTarget = () => {
+                  if (matchedApp?.internalTab) {
+                    recordAppClick(matchedApp.id);
+                    onNavigate(matchedApp.internalTab);
+                    return;
+                  }
+                  const fallbackUrl =
+                    matchedApp?.url ||
+                    (/Stocks|決算/i.test(t.targetApp)
+                      ? 'https://money-dashboard-iota-three.vercel.app/companies'
+                      : /Macro|経済/i.test(t.targetApp)
+                      ? 'https://money-dashboard-iota-three.vercel.app/economics'
+                      : /Budget|MF/i.test(t.targetApp)
+                      ? 'https://money-dashboard-iota-three.vercel.app/budget'
+                      : /Assets/i.test(t.targetApp)
+                      ? 'https://money-dashboard-iota-three.vercel.app/assets'
+                      : 'https://health-dashboard-dusky-xi.vercel.app');
+                  if (matchedApp) recordAppClick(matchedApp.id);
+                  window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
+                };
                 return (
-                  <button
+                  <div
                     key={t.id}
-                    type="button"
-                    onClick={() => toggleCalTaskDone(t)}
-                    title="クリックで完了にする"
-                    className="px-3 py-2 rounded-lg border-2 text-xs font-black transition hover:scale-[1.02] flex items-center gap-2 shadow-sm"
+                    className="rounded-lg border-2 text-xs font-black transition hover:scale-[1.02] flex items-stretch shadow-sm overflow-hidden"
                     style={{
                       background: isOverdue ? 'rgba(220,38,38,0.28)' : 'rgba(217,168,78,0.22)',
                       borderColor: isOverdue ? '#f87171' : 'var(--zelda-gold)',
                       color: isOverdue ? '#fee2e2' : 'var(--text)',
                     }}
                   >
-                    <span className="text-xl leading-none">{t.icon}</span>
-                    <span className="text-left">
-                      <span className="block text-[10px] opacity-85">{isOverdue ? '🚨 期限超過' : '⏳ 予定'} {t.date.slice(5)}</span>
-                      <span className="block text-xs font-black">{t.label}</span>
-                    </span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={openTarget}
+                      title={`${t.targetApp} を開く`}
+                      className="px-3 py-2 flex items-center gap-2 text-left cursor-pointer hover:bg-white/10 transition"
+                    >
+                      <span className="text-xl leading-none">{t.icon}</span>
+                      <span>
+                        <span className="block text-[10px] opacity-85">{isOverdue ? '🚨 期限超過' : '⏳ 予定'} {t.date.slice(5)} · ↗</span>
+                        <span className="block text-xs font-black">{t.label}</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleCalTaskDone(t);
+                      }}
+                      title="完了にする"
+                      className="px-2.5 border-l flex items-center justify-center text-xs font-black hover:bg-emerald-600/50 transition cursor-pointer"
+                      style={{
+                        borderColor: isOverdue ? 'rgba(248,113,113,0.45)' : 'rgba(217,168,78,0.45)',
+                        color: '#86efac',
+                      }}
+                    >
+                      ✓
+                    </button>
+                  </div>
                 );
               })}
             </div>
