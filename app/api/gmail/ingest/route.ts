@@ -3,6 +3,22 @@ import { supabase } from '@/lib/supabase';
 
 const CALENDAR_KEY = 'agy_hub_calendar_v1';
 const PURCHASES_KEY = 'agy_email_purchases_v1';
+const PROCESSED_KEYS_KV = 'agy_email_processed_keys_v1';
+
+function cleanPurchaseTitle(name: string): string {
+  return String(name || '')
+    .replace(/\s*\(?\s*https?:\/\/\S*\)?\s*/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
+}
+
+function normalizePurchaseKey(name: string): string {
+  return cleanPurchaseTitle(name)
+    .toLowerCase()
+    .replace(/[\s　【】\[\]()（）「」『』・\-–—:：/／,，.。…!！?？]+/g, '')
+    .slice(0, 28);
+}
 
 export interface HubCalendarTask {
   id: string;
@@ -344,19 +360,46 @@ export async function POST(req: NextRequest) {
     }
 
     // Purchase email (supports multi-item Amazon orders!)
-    const purchasesFound = parseShoppingEmailItems(subject, from, text);
+    const purchasesFound = parseShoppingEmailItems(subject, from, text)
+      .map((p) => ({ ...p, itemName: cleanPurchaseTitle(p.itemName) }))
+      .filter((p) => p.itemName.length >= 2);
     if (purchasesFound.length === 0) {
       return NextResponse.json({ ok: false, error: '購入明細を抽出できませんでした' }, { status: 400 });
     }
 
-    const { data } = await supabase
-      .from('lifeplan_kv')
-      .select('data')
-      .eq('key', PURCHASES_KEY)
-      .maybeSingle();
+    const [{ data }, { data: procData }] = await Promise.all([
+      supabase.from('lifeplan_kv').select('data').eq('key', PURCHASES_KEY).maybeSingle(),
+      supabase.from('lifeplan_kv').select('data').eq('key', PROCESSED_KEYS_KV).maybeSingle(),
+    ]);
     const existing: EmailPurchaseItem[] = Array.isArray(data?.data) ? (data.data as EmailPurchaseItem[]) : [];
-    const newKeys = new Set(purchasesFound.map((p) => `${p.date}__${p.itemName}`));
-    const next = [...purchasesFound, ...existing.filter((p) => !newKeys.has(`${p.date}__${p.itemName}`))];
+    const processedKeys = new Set<string>(Array.isArray(procData?.data) ? (procData.data as string[]) : []);
+
+    // Deduplicate existing queue by normalized product key (preferring priced entry over ¥0)
+    const byNorm = new Map<string, EmailPurchaseItem>();
+    for (const ex of existing) {
+      const cleaned = { ...ex, itemName: cleanPurchaseTitle(ex.itemName) };
+      const nk = normalizePurchaseKey(cleaned.itemName);
+      if (!nk || processedKeys.has(nk)) continue;
+      const prev = byNorm.get(nk);
+      if (!prev || (prev.amount === 0 && cleaned.amount > 0)) {
+        byNorm.set(nk, cleaned);
+      }
+    }
+
+    let addedCount = 0;
+    for (const p of purchasesFound) {
+      const nk = normalizePurchaseKey(p.itemName);
+      if (!nk || processedKeys.has(nk)) continue;
+      const prev = byNorm.get(nk);
+      if (!prev) {
+        byNorm.set(nk, p);
+        addedCount++;
+      } else if (prev.amount === 0 && p.amount > 0) {
+        byNorm.set(nk, { ...prev, amount: p.amount, date: p.date || prev.date });
+      }
+    }
+
+    const next = Array.from(byNorm.values()).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 
     await supabase.from('lifeplan_kv').upsert({
       key: PURCHASES_KEY,
@@ -367,7 +410,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       type: 'purchase',
-      addedCount: purchasesFound.length,
+      addedCount,
+      skippedDuplicates: purchasesFound.length - addedCount,
       item: purchasesFound[0],
       items: purchasesFound,
       purchases: next,
@@ -383,19 +427,32 @@ export async function DELETE(req: NextRequest) {
     const id = req.nextUrl.searchParams.get('id');
     if (!id) return NextResponse.json({ ok: false, error: 'id is required' }, { status: 400 });
 
-    const { data } = await supabase
-      .from('lifeplan_kv')
-      .select('data')
-      .eq('key', PURCHASES_KEY)
-      .maybeSingle();
+    const [{ data }, { data: procData }] = await Promise.all([
+      supabase.from('lifeplan_kv').select('data').eq('key', PURCHASES_KEY).maybeSingle(),
+      supabase.from('lifeplan_kv').select('data').eq('key', PROCESSED_KEYS_KV).maybeSingle(),
+    ]);
     const existing: EmailPurchaseItem[] = Array.isArray(data?.data) ? (data.data as EmailPurchaseItem[]) : [];
-    const next = existing.filter((p) => p.id !== id);
+    const target = existing.find((p) => p.id === id);
+    const targetNorm = target ? normalizePurchaseKey(target.itemName) : '';
+    const next = existing.filter((p) => p.id !== id && (!targetNorm || normalizePurchaseKey(p.itemName) !== targetNorm));
 
-    await supabase.from('lifeplan_kv').upsert({
-      key: PURCHASES_KEY,
-      data: next,
-      updated_at: new Date().toISOString(),
-    });
+    const processedArr = Array.isArray(procData?.data) ? (procData.data as string[]) : [];
+    const nextProcessed = targetNorm
+      ? Array.from(new Set([targetNorm, ...processedArr])).slice(0, 300)
+      : processedArr;
+
+    await Promise.all([
+      supabase.from('lifeplan_kv').upsert({
+        key: PURCHASES_KEY,
+        data: next,
+        updated_at: new Date().toISOString(),
+      }),
+      supabase.from('lifeplan_kv').upsert({
+        key: PROCESSED_KEYS_KV,
+        data: nextProcessed,
+        updated_at: new Date().toISOString(),
+      }),
+    ]);
 
     return NextResponse.json({ ok: true, purchases: next });
   } catch (e) {

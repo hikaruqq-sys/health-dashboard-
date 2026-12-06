@@ -3,6 +3,15 @@ import { supabase } from '@/lib/supabase';
 
 const PURCHASES_KEY = 'agy_email_purchases_v1';
 const INBOX_KEY = 'agy_lifelog_inbox_v1';
+const PROCESSED_KEYS_KV = 'agy_email_processed_keys_v1';
+
+function normalizePurchaseKey(name: string): string {
+  return String(name || '')
+    .replace(/\s*\(?\s*https?:\/\/\S*\)?\s*/gi, ' ')
+    .toLowerCase()
+    .replace(/[\s　【】\[\]()（）「」『』・\-–—:：/／,，.。…!！?？]+/g, '')
+    .slice(0, 28);
+}
 
 export interface LifelogInboxItem {
   id: string;
@@ -76,22 +85,34 @@ export async function POST(req: NextRequest) {
       updated_at: new Date().toISOString(),
     });
 
-    // 2. Remove from agy_email_purchases_v1 if purchaseId given
+    // 2. Remove from agy_email_purchases_v1 (by purchaseId AND same normalized product key) + remember processed key
     let remainingPurchases: unknown[] = [];
-    if (purchaseId) {
-      const { data: pData } = await supabase
-        .from('lifeplan_kv')
-        .select('data')
-        .eq('key', PURCHASES_KEY)
-        .maybeSingle();
-      const existingP = Array.isArray(pData?.data) ? (pData.data as { id?: string }[]) : [];
-      remainingPurchases = existingP.filter((p) => p.id !== purchaseId);
-      await supabase.from('lifeplan_kv').upsert({
+    const approvedNorm = normalizePurchaseKey(title);
+    const [{ data: pData }, { data: procData }] = await Promise.all([
+      supabase.from('lifeplan_kv').select('data').eq('key', PURCHASES_KEY).maybeSingle(),
+      supabase.from('lifeplan_kv').select('data').eq('key', PROCESSED_KEYS_KV).maybeSingle(),
+    ]);
+    const existingP = Array.isArray(pData?.data) ? (pData.data as { id?: string; itemName?: string }[]) : [];
+    remainingPurchases = existingP.filter(
+      (p) => p.id !== purchaseId && (!approvedNorm || normalizePurchaseKey(p.itemName || '') !== approvedNorm)
+    );
+    const processedArr = Array.isArray(procData?.data) ? (procData.data as string[]) : [];
+    const nextProcessed = approvedNorm
+      ? Array.from(new Set([approvedNorm, ...processedArr])).slice(0, 300)
+      : processedArr;
+
+    await Promise.all([
+      supabase.from('lifeplan_kv').upsert({
         key: PURCHASES_KEY,
         data: remainingPurchases,
         updated_at: new Date().toISOString(),
-      });
-    }
+      }),
+      supabase.from('lifeplan_kv').upsert({
+        key: PROCESSED_KEYS_KV,
+        data: nextProcessed,
+        updated_at: new Date().toISOString(),
+      }),
+    ]);
 
     return NextResponse.json({ ok: true, inboxItem, remainingPurchases });
   } catch (e) {
