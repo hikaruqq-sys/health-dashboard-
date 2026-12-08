@@ -19,8 +19,13 @@ const WIDGET_SECRET = process.env.WIDGET_SECRET || "0a0b42d75ffabbd9acd1e5fa2fe8
 export function middleware(req: NextRequest) {
   const pathname = req.nextUrl.pathname;
 
-  // 1. TANITA OAuth callback & LINE Webhook (HMAC-SHA256署名検証をルート内で実施) はBasic認証から除外
-  if (pathname === "/api/auth/callback" || pathname === "/api/line/webhook") {
+  // 1. TANITA OAuth callback, LINE Webhook (HMAC検証), Podcast公開RSS＆カバー画像はBasic認証から除外
+  if (
+    pathname === "/api/auth/callback" ||
+    pathname === "/api/line/webhook" ||
+    pathname === "/api/podcast/rss.xml" ||
+    pathname === "/podcast-cover.jpg"
+  ) {
     return NextResponse.next();
   }
 
@@ -50,6 +55,7 @@ export function middleware(req: NextRequest) {
     pathname === "/upload" ||
     pathname === "/podcast/read" ||
     pathname === "/api/podcast/latest" ||
+    pathname === "/api/podcast/publish" ||
     pathname.startsWith("/api/iphone/") ||
     pathname.startsWith("/api/gmail/")
   ) {
