@@ -11,9 +11,12 @@ interface PodcastEpisode {
   title: string;
   publishDate: string;
   status: EpStatus;
+  theme?: string;
+  reflection?: string;
   sourceMemo?: string;
   description: string; // Separated Description / Metadata
-  script: string; // Separated Full Script
+  script: string; // Separated Pure Spanish SRT Script
+  recordingGuide?: string; // Separated Recording & Practice Guide
   ytViews?: number;
   ytVideoId?: string;
   spotifyPlays?: number;
@@ -108,9 +111,12 @@ function normalizeEpisode(raw: Record<string, unknown>, idx: number): PodcastEpi
     title: String(raw.title || 'Untitled'),
     publishDate: String(raw.publishDate || ''),
     status,
+    theme: String(raw.theme || ''),
+    reflection: String(raw.reflection || ''),
     sourceMemo: String(raw.sourceMemo || ''),
     description,
     script,
+    recordingGuide: String(raw.recordingGuide || ''),
     ytViews: Number(raw.ytViews || 0),
     ytVideoId: raw.ytVideoId ? String(raw.ytVideoId) : undefined,
     spotifyPlays: Number(raw.spotifyPlays || 0),
@@ -144,10 +150,14 @@ export default function PodcastTab() {
   const [episodes, setEpisodes] = useState<PodcastEpisode[]>(INITIAL_EPISODES);
   const [selectedId, setSelectedId] = useState<string>(INITIAL_EPISODES[0].id);
   const [searchQuery, setSearchQuery] = useState('');
+  const [sortMode, setSortMode] = useState<'date' | 'plays'>('date');
   const [ytSyncing, setYtSyncing] = useState(false);
+  const [generatingAi, setGeneratingAi] = useState(false);
+  const [showSpotifyModal, setShowSpotifyModal] = useState(false);
+  const [spotifyPasteText, setSpotifyPasteText] = useState('');
   const [mobileShowDetail, setMobileShowDetail] = useState(false);
   const [readerMode, setReaderMode] = useState(false);
-  const [readerFontPx, setReaderFontPx] = useState(18);
+  const [readerFontPx, setReaderFontPx] = useState(20);
   const [toast, setToast] = useState<string | null>(null);
   const csvInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -343,7 +353,97 @@ export default function PodcastTab() {
     }
   };
 
-  // Strict publishDate DESC sort (newest published date at top!)
+  const handleGenerateWithGemini = async () => {
+    if (!selectedEp) return;
+    const memo = (selectedEp.sourceMemo || selectedEp.script || '').trim();
+    if (!memo) {
+      notify('⚠️ 元の思考メモまたはテキストを入力してから実行してください');
+      return;
+    }
+    setGeneratingAi(true);
+    try {
+      const res = await fetch('/api/podcast/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ memo }),
+      });
+      const d = await res.json();
+      if (!res.ok || !d?.ok || !d.generated) {
+        notify(`⚠️ 台本生成失敗: ${d?.error || 'エラー'}`);
+        return;
+      }
+      const g = d.generated;
+      updateSelected({
+        title: g.title || selectedEp.title,
+        description: g.description || selectedEp.description,
+        script: g.script || selectedEp.script,
+        recordingGuide: g.recordingGuide || selectedEp.recordingGuide || '',
+        theme: g.theme || selectedEp.theme || '',
+        sourceMemo: selectedEp.sourceMemo || memo,
+        status: selectedEp.status === 'NOT_STARTED' ? 'SCRIPTING' : selectedEp.status,
+      });
+      notify('✨ スキル準拠でタイトル・概要・SRT台本・録音ガイドを生成しました！');
+    } catch {
+      notify('⚠️ 通信エラーが発生しました');
+    } finally {
+      setGeneratingAi(false);
+    }
+  };
+
+  const handleSpotifyPasteImport = () => {
+    const raw = spotifyPasteText.trim();
+    if (!raw) return;
+    const lines = raw
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    // Match each episode title against lines, then find play count on same line or next 1-5 lines
+    let updatedCount = 0;
+    const next = episodes.map((ep) => {
+      const epNorm = normTitleKey(ep.title.replace(/[（(][^）)]*[）)]/g, ''));
+      const epShort = epNorm.slice(0, 16);
+      if (epShort.length < 4) return ep;
+
+      for (let i = 0; i < lines.length; i++) {
+        const lNorm = normTitleKey(lines[i]);
+        if (!lNorm) continue;
+        if (lNorm.includes(epShort) || epNorm.includes(lNorm.slice(0, 16))) {
+          // Check same line first (e.g. "Title\t123" or "Title 123再生")
+          const sameLineNum = lines[i].match(/(?:\t|\s{2,})(\d{1,6})(?:\s*回|\s*再生|\s*plays?)?\s*$/i);
+          if (sameLineNum) {
+            updatedCount++;
+            return { ...ep, spotifyPlays: Number(sameLineNum[1]), updatedAt: new Date().toISOString() };
+          }
+          // Check next 1..5 lines for a standalone play count (skipping dates like 2026/11/15 and durations like 05:12)
+          for (let j = i + 1; j <= Math.min(lines.length - 1, i + 5); j++) {
+            const cand = lines[j];
+            if (/\d{1,2}:\d{2}|\d{4}[\/\-]\d{1,2}|\d+月\d+日/.test(cand)) continue;
+            const mNum = cand.match(/^([\d,]{1,7})(?:\s*(?:回|再生|plays?|streams?))?$/i);
+            if (mNum) {
+              const plays = Number(mNum[1].replace(/,/g, ''));
+              if (Number.isFinite(plays) && plays >= 0 && plays < 1000000) {
+                updatedCount++;
+                return { ...ep, spotifyPlays: plays, updatedAt: new Date().toISOString() };
+              }
+            }
+          }
+        }
+      }
+      return ep;
+    });
+
+    if (updatedCount > 0) {
+      persist(next);
+      setSpotifyPasteText('');
+      setShowSpotifyModal(false);
+      notify(`🎧 Spotify再生数を ${updatedCount}本 のエピソードへ一括反映しました！`);
+    } else {
+      notify('⚠️ 一致するエピソードと再生数が見つかりませんでした（Spotifyのエピソード一覧をそのままコピーして貼ってください）');
+    }
+  };
+
+  // Sort by publishDate DESC OR Total Plays (YT + Spotify) DESC
   const visible = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return episodes
@@ -351,16 +451,25 @@ export default function PodcastTab() {
         (e) =>
           !q ||
           e.title.toLowerCase().includes(q) ||
+          (e.theme || '').toLowerCase().includes(q) ||
           e.description.toLowerCase().includes(q) ||
           e.script.toLowerCase().includes(q)
       )
       .sort((a, b) => {
+        if (sortMode === 'plays') {
+          const pa = (a.ytViews || 0) + (a.spotifyPlays || 0);
+          const pb = (b.ytViews || 0) + (b.spotifyPlays || 0);
+          if (pb !== pa) return pb - pa;
+        }
         const da = a.publishDate || '0000-00-00';
         const db = b.publishDate || '0000-00-00';
         if (db !== da) return db.localeCompare(da);
         return b.epNo - a.epNo;
       });
-  }, [episodes, searchQuery]);
+  }, [episodes, searchQuery, sortMode]);
+
+  const totalYt = useMemo(() => episodes.reduce((s, e) => s + (e.ytViews || 0), 0), [episodes]);
+  const totalSp = useMemo(() => episodes.reduce((s, e) => s + (e.spotifyPlays || 0), 0), [episodes]);
 
   const selectedEp = episodes.find((e) => e.id === selectedId) || visible[0] || null;
 
@@ -448,10 +557,10 @@ export default function PodcastTab() {
         className="px-3.5 py-2.5 rounded-lg border flex flex-wrap items-center justify-between gap-2"
         style={{ background: 'var(--bg-card)', borderColor: 'var(--border)' }}
       >
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="text-base font-black">📻 Mi Vecino Salaryman</span>
-          <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-            全{episodes.length}本（公開日順）
+          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full" style={{ background: 'var(--bg-card2)', color: 'var(--zelda-gold)' }}>
+            全{episodes.length}本 · 🔥 累計 {(totalYt + totalSp).toLocaleString()}回 (▶️{totalYt} + 🎧{totalSp})
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -470,7 +579,15 @@ export default function PodcastTab() {
             className="px-2.5 py-1.5 rounded-lg border font-black text-xs"
             style={{ borderColor: '#f87171', color: '#f87171', background: 'rgba(248,113,113,0.12)' }}
           >
-            {ytSyncing ? '⏳ 同期中...' : '▶️ YouTube再生数を自動同期'}
+            {ytSyncing ? '⏳ 同期中...' : '▶️ YT再生同期'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowSpotifyModal((v) => !v)}
+            className="px-2.5 py-1.5 rounded-lg border font-black text-xs"
+            style={{ borderColor: '#4ade80', color: '#4ade80', background: 'rgba(74,222,128,0.12)' }}
+          >
+            🎧 Spotifyコピペ取込
           </button>
           <button
             type="button"
@@ -480,17 +597,47 @@ export default function PodcastTab() {
           >
             📥 思考CSV取込
           </button>
-          <a
-            href="https://www.youtube.com/channel/UCguJv1epyMcAQAaKhz5Lo2A/videos"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hidden sm:inline-flex px-2 py-1.5 rounded-lg border text-[11px]"
-            style={{ borderColor: 'var(--border)', color: 'var(--text-sub)' }}
-          >
-            YouTube ↗
-          </a>
         </div>
       </div>
+
+      {/* SPOTIFY PASTE BULK IMPORT BOX */}
+      {showSpotifyModal && (
+        <div className="p-3.5 rounded-lg border space-y-2" style={{ background: 'var(--bg-card)', borderColor: '#4ade80' }}>
+          <div className="flex items-center justify-between">
+            <span className="font-black text-xs" style={{ color: '#4ade80' }}>
+              🎧 Spotify for Creators のエピソード一覧をそのままコピペ（⌘A → ⌘C → 貼り付け）
+            </span>
+            <button type="button" onClick={() => setShowSpotifyModal(false)} className="text-xs opacity-70">✕ 閉じる</button>
+          </div>
+          <textarea
+            rows={5}
+            value={spotifyPasteText}
+            onChange={(e) => setSpotifyPasteText(e.target.value)}
+            placeholder="Spotify for Creators のエピソード一覧画面を全選択コピーしてそのまま貼り付けると、各タイトルと再生数を自動照合して一括更新します..."
+            className="w-full p-2.5 rounded border text-xs"
+            style={{ background: 'var(--bg-card2)', borderColor: 'var(--border)' }}
+          />
+          <div className="flex justify-end gap-2">
+            <a
+              href="https://creators.spotify.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-2.5 py-1.5 rounded border text-xs"
+              style={{ borderColor: 'var(--border)', color: 'var(--text-sub)' }}
+            >
+              Spotify for Creators を開く ↗
+            </a>
+            <button
+              type="button"
+              onClick={handleSpotifyPasteImport}
+              className="px-3.5 py-1.5 rounded-lg font-black text-xs"
+              style={{ background: '#4ade80', color: '#14261a' }}
+            >
+              ⚡ 再生数を一括反映
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 2-PANE LAYOUT (Desktop: side-by-side / Mobile: full-width list OR full-width reader) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
@@ -499,20 +646,47 @@ export default function PodcastTab() {
           className={`lg:col-span-4 rounded-lg border overflow-hidden ${mobileShowDetail ? 'hidden lg:block' : 'block'}`}
           style={{ background: 'var(--bg-card)', borderColor: 'var(--border)' }}
         >
-          <div className="p-2 border-b" style={{ borderColor: 'var(--border)', background: 'var(--bg-card2)' }}>
+          <div className="p-2 border-b space-y-1.5" style={{ borderColor: 'var(--border)', background: 'var(--bg-card2)' }}>
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="🔍 タイトル・台本を検索..."
+              placeholder="🔍 タイトル・テーマ・台本を検索..."
               className="w-full px-2.5 py-1.5 rounded border text-xs"
               style={{ background: 'var(--bg-card)', borderColor: 'var(--border)' }}
             />
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                onClick={() => setSortMode('date')}
+                className="flex-1 py-1 rounded text-[11px] font-black border"
+                style={{
+                  borderColor: sortMode === 'date' ? 'var(--zelda-gold)' : 'var(--border)',
+                  background: sortMode === 'date' ? 'rgba(217,168,78,0.18)' : 'transparent',
+                  color: sortMode === 'date' ? 'var(--zelda-gold)' : 'var(--text-muted)',
+                }}
+              >
+                📅 公開日順
+              </button>
+              <button
+                type="button"
+                onClick={() => setSortMode('plays')}
+                className="flex-1 py-1 rounded text-[11px] font-black border"
+                style={{
+                  borderColor: sortMode === 'plays' ? '#f59e0b' : 'var(--border)',
+                  background: sortMode === 'plays' ? 'rgba(245,158,11,0.18)' : 'transparent',
+                  color: sortMode === 'plays' ? '#fbbf24' : 'var(--text-muted)',
+                }}
+              >
+                🔥 人気順（YT+SP合計）
+              </button>
+            </div>
           </div>
 
           <div className="divide-y lg:max-h-[75vh] lg:overflow-y-auto" style={{ borderColor: 'var(--border)' }}>
-            {visible.map((ep) => {
+            {visible.map((ep, idx) => {
               const isSel = selectedEp?.id === ep.id;
+              const sumPlays = (ep.ytViews || 0) + (ep.spotifyPlays || 0);
               return (
                 <button
                   key={ep.id}
@@ -528,8 +702,11 @@ export default function PodcastTab() {
                   }}
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="font-black text-xs sm:text-sm truncate">{ep.title}</div>
-                    <div className="flex items-center gap-2 mt-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                    <div className="font-black text-xs sm:text-sm truncate">
+                      {sortMode === 'plays' ? `#${idx + 1} ` : ''}
+                      {ep.title}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
                       <span className="font-mono">{ep.publishDate || '日付未設定'}</span>
                       <span
                         className="px-1.5 rounded font-bold"
@@ -537,9 +714,9 @@ export default function PodcastTab() {
                       >
                         {STATUS_META[ep.status].label}
                       </span>
-                      {(ep.ytViews ?? 0) > 0 && (
-                        <span className="font-bold" style={{ color: '#f87171' }}>
-                          ▶️ {ep.ytViews}回
+                      {sumPlays > 0 && (
+                        <span className="font-black px-1.5 rounded" style={{ background: 'rgba(245,158,11,0.16)', color: '#fbbf24' }}>
+                          🔥 {sumPlays}回 <span className="font-normal opacity-80">(▶{ep.ytViews || 0}/🎧{ep.spotifyPlays || 0})</span>
                         </span>
                       )}
                     </div>
@@ -578,11 +755,24 @@ export default function PodcastTab() {
                 </button>
               </div>
 
-              {/* 1. タイトル + 日付 + ステータス */}
+              {/* 1. タイトル + 日付 + ステータス + Gemini自動生成 */}
               <div className="space-y-2 border-b pb-3" style={{ borderColor: 'var(--border)' }}>
-                <label className="block text-[10.5px] font-black" style={{ color: 'var(--text-muted)' }}>
-                  1️⃣ タイトル (Título)
-                </label>
+                <div className="flex items-center justify-between">
+                  <label className="block text-[10.5px] font-black" style={{ color: 'var(--text-muted)' }}>
+                    1️⃣ タイトル (Título)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(selectedEp.title).catch(() => {});
+                      notify('📋 タイトルをコピーしました');
+                    }}
+                    className="px-2 py-0.5 rounded border text-[10.5px]"
+                    style={{ borderColor: 'var(--border)' }}
+                  >
+                    📋 コピー
+                  </button>
+                </div>
                 <input
                   type="text"
                   value={selectedEp.title}
@@ -614,6 +804,19 @@ export default function PodcastTab() {
                         <option key={k} value={k}>{STATUS_META[k].label}</option>
                       ))}
                     </select>
+                    <span className="px-2 py-1 rounded border text-[11px] font-black" style={{ borderColor: '#f59e0b', color: '#fbbf24' }}>
+                      🔥 計 {(selectedEp.ytViews || 0) + (selectedEp.spotifyPlays || 0)}回
+                    </span>
+                    <label className="flex items-center gap-1 text-[11px]">
+                      <span style={{ color: '#4ade80' }}>🎧SP:</span>
+                      <input
+                        type="number"
+                        value={selectedEp.spotifyPlays || 0}
+                        onChange={(e) => updateSelected({ spotifyPlays: Number(e.target.value) || 0 })}
+                        className="w-16 px-1.5 py-0.5 rounded border text-xs font-bold"
+                        style={{ background: 'var(--bg-card2)', borderColor: 'var(--border)' }}
+                      />
+                    </label>
                     {selectedEp.ytVideoId && (
                       <a
                         href={`https://www.youtube.com/watch?v=${selectedEp.ytVideoId}`}
@@ -622,7 +825,7 @@ export default function PodcastTab() {
                         className="px-2 py-1 rounded border text-[11px] font-bold"
                         style={{ borderColor: '#f87171', color: '#f87171' }}
                       >
-                        ▶️ {selectedEp.ytViews || 0}回 (動画 ↗)
+                        ▶️ {selectedEp.ytViews || 0}回 ↗
                       </a>
                     )}
                   </div>
@@ -630,14 +833,12 @@ export default function PodcastTab() {
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => {
-                        navigator.clipboard?.writeText(buildMiVecinoSalarymanPrompt(selectedEp)).catch(() => {});
-                        notify('✨ Geminiプロンプトをコピーしました！');
-                      }}
+                      onClick={handleGenerateWithGemini}
+                      disabled={generatingAi}
                       className="px-2.5 py-1 rounded font-black text-[11px]"
                       style={{ background: 'var(--accent)', color: '#1e1a16' }}
                     >
-                      ✨ Geminiプロンプト
+                      {generatingAi ? '⏳ 生成中...' : '✨ Geminiで台本自動生成'}
                     </button>
                     <button
                       type="button"
@@ -655,6 +856,26 @@ export default function PodcastTab() {
                       🗑 削除
                     </button>
                   </div>
+                </div>
+
+                {/* Notion風 テーマ & 振り返りメモ */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                  <input
+                    type="text"
+                    value={selectedEp.theme || ''}
+                    onChange={(e) => updateSelected({ theme: e.target.value })}
+                    placeholder="🏷️ テーマ（例：仕事・家族・テニス）"
+                    className="px-2.5 py-1 rounded border text-xs"
+                    style={{ background: 'var(--bg-card2)', borderColor: 'var(--border)' }}
+                  />
+                  <input
+                    type="text"
+                    value={selectedEp.reflection || ''}
+                    onChange={(e) => updateSelected({ reflection: e.target.value })}
+                    placeholder="💡 振り返りメモ（伸びた理由・改善点など）"
+                    className="px-2.5 py-1 rounded border text-xs"
+                    style={{ background: 'var(--bg-card2)', borderColor: 'var(--border)' }}
+                  />
                 </div>
               </div>
 
@@ -686,43 +907,79 @@ export default function PodcastTab() {
                 />
               </div>
 
-              {/* 3. 台本（スマホでは全文を見やすく大きく表示＋PCでは編集可能） */}
+              {/* 3. 字幕・SRT用 純スペイン語台本 */}
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-black" style={{ color: 'var(--zelda-gold)' }}>
-                    3️⃣ 台本（スペイン語スクリプト）
+                    3️⃣ 字幕・SRT用 純スペイン語台本（ト書きなし）
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(selectedEp.script).catch(() => {});
-                      notify('📋 台本をコピーしました');
-                    }}
-                    className="px-2 py-0.5 rounded border text-[10.5px]"
-                    style={{ borderColor: 'var(--border)' }}
-                  >
-                    📋 全文コピー
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(selectedEp.script).catch(() => {});
+                        notify('📋 台本をコピーしました');
+                      }}
+                      className="px-2 py-0.5 rounded border text-[10.5px]"
+                      style={{ borderColor: 'var(--border)' }}
+                    >
+                      📋 全文コピー
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const blob = new Blob([selectedEp.script || ''], { type: 'text/plain;charset=utf-8' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `${selectedEp.publishDate || 'episode'}_script.txt`;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                      }}
+                      className="px-2 py-0.5 rounded border text-[10.5px]"
+                      style={{ borderColor: 'var(--zelda-gold)', color: 'var(--zelda-gold)' }}
+                    >
+                      ⬇️ .txt保存
+                    </button>
+                  </div>
                 </div>
 
-                {/* Mobile: Full unclipped readable view (no inner scroll!) */}
+                {/* Mobile: Full unclipped readable view */}
                 <div
-                  className="sm:hidden p-3.5 rounded-lg border whitespace-pre-wrap text-[15px] leading-[1.85]"
+                  className="sm:hidden p-3.5 rounded-lg border whitespace-pre-wrap text-[16px] leading-[1.85]"
                   style={{ background: 'var(--bg-card2)', borderColor: 'var(--border)', color: 'var(--text)' }}
                 >
                   {selectedEp.script || '（台本がまだありません）'}
                 </div>
 
-                {/* PC (and expandable mobile edit) */}
                 <textarea
-                  rows={Math.max(16, (selectedEp.script || '').split('\n').length + 3)}
+                  rows={Math.max(14, (selectedEp.script || '').split('\n').length + 2)}
                   value={selectedEp.script}
                   onChange={(e) => updateSelected({ script: e.target.value })}
-                  placeholder="ここにスペイン語台本を貼り付けて編集..."
+                  placeholder="字幕・SRT生成用の純スペイン語スクリプト..."
                   className="hidden sm:block w-full p-3.5 rounded-lg border text-sm leading-relaxed"
                   style={{ background: 'var(--bg-card2)', borderColor: 'var(--border)' }}
                 />
               </div>
+
+              {/* 4. 録音・練習ガイド */}
+              <details
+                open={Boolean(selectedEp.recordingGuide)}
+                className="rounded-lg border p-2.5"
+                style={{ background: 'var(--bg-card2)', borderColor: 'var(--border)' }}
+              >
+                <summary className="cursor-pointer font-black text-[11px]" style={{ color: '#93c5fd' }}>
+                  4️⃣ 録音・練習ガイド（タイムスタンプ＆構成）
+                </summary>
+                <textarea
+                  rows={8}
+                  value={selectedEp.recordingGuide || ''}
+                  onChange={(e) => updateSelected({ recordingGuide: e.target.value })}
+                  placeholder="(Audio Hook - 0:00 - 0:15) ..."
+                  className="mt-2 w-full p-2.5 rounded border text-xs leading-relaxed"
+                  style={{ background: 'var(--bg-card)', borderColor: 'var(--border)' }}
+                />
+              </details>
 
               {/* OPTIONAL COLLAPSIBLE MEMO & STATS */}
               <details className="rounded-lg border p-2.5" style={{ background: 'var(--bg-card2)', borderColor: 'var(--border)' }}>

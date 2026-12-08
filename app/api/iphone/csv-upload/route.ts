@@ -1,11 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
+import { generatePodcastFromMemo } from '@/lib/podcast-generator';
+import { pushLine } from '@/lib/line';
+
+export const maxDuration = 60;
 
 const MEALS_KV_KEY = 'health_meal_nutrition';
 const PODCAST_KV_KEY = 'agy_podcast_ops_v2';
 const SHOPPING_CSV_QUEUE_KEY = 'agy_iphone_csv_queue_v1';
 const INBOX_KEY = 'agy_lifelog_inbox_v1';
 const DONE_OVERRIDES_KEY = 'agy_hub_done_overrides_v1';
+const WIDGET_SECRET = process.env.WIDGET_SECRET || '0a0b42d75ffabbd9acd1e5fa2fe80df0';
 
 async function markHubTaskDone(taskIds: string[]) {
   if (!supabase || taskIds.length === 0) return;
@@ -201,8 +206,8 @@ export async function POST(req: NextRequest) {
 
       const weeklyMemo = (recentEntries.length > 0 ? recentEntries : allEntries.slice(-15)).join('\n');
 
-      // 2a. Auto-generate Mi Vecino Salaryman Spanish Podcast script via Gemini!
-      const generated = await generateWeeklyPodcastWithGemini(weeklyMemo);
+      // 2a. Auto-generate Mi Vecino Salaryman Spanish Podcast script via Gemini (exact skill spec)!
+      const generated = await generatePodcastFromMemo(weeklyMemo);
       const { data: podData } = await supabase
         .from('lifeplan_kv')
         .select('data')
@@ -211,14 +216,19 @@ export async function POST(req: NextRequest) {
       const existingPods = Array.isArray(podData?.data) ? (podData.data as Record<string, unknown>[]) : [];
       const maxNo = existingPods.reduce((m, e) => Math.max(m, Number(e.epNo || 0)), 0);
 
+      const epId = `ep_weekly_${Date.now()}`;
       const newEp = {
-        id: `ep_weekly_${Date.now()}`,
+        id: epId,
         epNo: maxNo + 1,
         title: generated?.title || `Weekly Reflection (${todayIso})`,
+        description: generated?.description || '',
         publishDate: todayIso,
         status: generated ? 'SCRIPTING' : 'NOT_STARTED',
-        sourceMemo: weeklyMemo.slice(0, 2000),
-        script: generated?.script || weeklyMemo,
+        theme: generated?.theme || '',
+        reflection: '',
+        sourceMemo: weeklyMemo.slice(0, 3000),
+        script: generated?.script || '',
+        recordingGuide: generated?.recordingGuide || '',
         ytViews: 0,
         spotifyPlays: 0,
         updatedAt: new Date().toISOString(),
@@ -229,6 +239,67 @@ export async function POST(req: NextRequest) {
         data: [newEp, ...existingPods],
         updated_at: new Date().toISOString(),
       });
+
+      // Notify LINE (rio) with direct 1-tap mobile vertical fullscreen script link!
+      const lineUserId = process.env.LINE_USER_ID;
+      if (lineUserId && generated) {
+        const readUrl = `https://health-dashboard-dusky-xi.vercel.app/podcast/read?id=${encodeURIComponent(epId)}&key=${encodeURIComponent(WIDGET_SECRET)}&openExternalBrowser=1`;
+        await pushLine(lineUserId, [
+          {
+            type: 'flex',
+            altText: `🎙️ 明日のPodcast台本ができたよ！『${newEp.title}』`,
+            contents: {
+              type: 'bubble',
+              styles: {
+                header: { backgroundColor: '#241f1a' },
+                body: { backgroundColor: '#2a2520' },
+                footer: { backgroundColor: '#241f1a' },
+              },
+              header: {
+                type: 'box',
+                layout: 'vertical',
+                contents: [
+                  { type: 'text', text: '🎙️ 明日のPodcast台本ができたよ！', weight: 'bold', size: 'md', color: '#d9a84e' },
+                  { type: 'text', text: `${todayIso} · Mi Vecino Salaryman`, size: 'xs', color: '#b8aa98', margin: 'xs' },
+                ],
+              },
+              body: {
+                type: 'box',
+                layout: 'vertical',
+                spacing: 'sm',
+                contents: [
+                  { type: 'text', text: newEp.title, weight: 'bold', size: 'md', color: '#f5ede0', wrap: true },
+                  ...(newEp.theme ? [{ type: 'text', text: `テーマ: ${newEp.theme}`, size: 'xs', color: '#8ab4c4' }] : []),
+                  {
+                    type: 'text',
+                    text: '日曜朝に下のボタンをタップすると、スマホ縦持ち・全画面で見やすい録音台本が開くよ ☀️',
+                    size: 'xs',
+                    color: '#cbbba6',
+                    wrap: true,
+                  },
+                ],
+              },
+              footer: {
+                type: 'box',
+                layout: 'vertical',
+                contents: [
+                  {
+                    type: 'button',
+                    style: 'primary',
+                    color: '#c69236',
+                    height: 'sm',
+                    action: {
+                      type: 'uri',
+                      label: '📖 スマホ全画面で台本を読む',
+                      uri: readUrl,
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        ]).catch(() => {});
+      }
 
       // 2b. Also enqueue into Lifelog Inbox -> Thinking Map!
       const { data: inboxData } = await supabase

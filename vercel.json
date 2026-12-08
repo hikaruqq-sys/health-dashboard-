@@ -3,6 +3,10 @@
     {
       "path": "/api/line/notify-tasks",
       "schedule": "0 23 * * *"
+    },
+    {
+      "path": "/api/line/podcast-remind",
+      "schedule": "0 9 * * 6"
     }
   ]
 }

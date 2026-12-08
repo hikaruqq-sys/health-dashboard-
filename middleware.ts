@@ -24,8 +24,8 @@ export function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  // 1b. Vercel Cron からの /api/line/notify-tasks 実行を許可（Vercel Cron は User-Agent: vercel-cron/1.0 を送信）
-  if (pathname === "/api/line/notify-tasks") {
+  // 1b. Vercel Cron からの /api/line/notify-tasks & /api/line/podcast-remind 実行を許可
+  if (pathname === "/api/line/notify-tasks" || pathname === "/api/line/podcast-remind") {
     const cronSecret = process.env.CRON_SECRET;
     const authHeader = req.headers.get("authorization");
     const ua = req.headers.get("user-agent") || "";
@@ -43,11 +43,13 @@ export function middleware(req: NextRequest) {
     }
   }
 
-  // 2. ウィジェット・食事同期・iPhone連携・Gmail連携・LINEからのCSVアップロードページはシークレットキーで認証通過可能
+  // 2. ウィジェット・食事同期・iPhone連携・Gmail連携・LINEからのCSVアップロード＆Podcast縦読みページはシークレットキーで認証通過可能
   if (
     pathname === "/api/widget" ||
     pathname === "/api/meals/sync" ||
     pathname === "/upload" ||
+    pathname === "/podcast/read" ||
+    pathname === "/api/podcast/latest" ||
     pathname.startsWith("/api/iphone/") ||
     pathname.startsWith("/api/gmail/")
   ) {
