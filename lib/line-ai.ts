@@ -315,10 +315,10 @@ export async function answerWithPersonalAI(userMessage: string): Promise<string>
             contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
             generationConfig: {
               temperature: 0.6,
-              maxOutputTokens: 1200,
+              maxOutputTokens: 4096,
             },
           }),
-          signal: AbortSignal.timeout(18000),
+          signal: AbortSignal.timeout(22000),
         }
       );
       if (!res.ok) {
@@ -326,7 +326,14 @@ export async function answerWithPersonalAI(userMessage: string): Promise<string>
         continue;
       }
       const json = await res.json();
-      const textOut = String(json?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+      const parts = Array.isArray(json?.candidates?.[0]?.content?.parts)
+        ? json.candidates[0].content.parts
+        : [];
+      const textOut = parts
+        .filter((p: { thought?: boolean; text?: string }) => !p?.thought && typeof p?.text === 'string')
+        .map((p: { text?: string }) => p.text)
+        .join('')
+        .trim();
       if (textOut) {
         answer = textOut;
         break;
