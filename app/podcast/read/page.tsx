@@ -31,6 +31,7 @@ function PodcastReaderContent() {
   const [mode, setMode] = useState<'script' | 'guide'>('script');
   const [fontSize, setFontSize] = useState(21);
   const [copied, setCopied] = useState(false);
+  const [copiedTitle, setCopiedTitle] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -198,9 +199,31 @@ function PodcastReaderContent() {
               <div style={{ fontSize: '12px', color: '#b8aa98', marginBottom: '4px' }}>
                 {ep.publishDate || '日付未設定'}{ep.theme ? ` · ${ep.theme}` : ''}
               </div>
-              <h1 style={{ margin: 0, fontSize: '21px', lineHeight: 1.35, fontWeight: 900, color: '#f3d285' }}>
-                {ep.title}
-              </h1>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+                <h1 style={{ margin: 0, fontSize: '21px', lineHeight: 1.35, fontWeight: 900, color: '#f3d285', flex: 1 }}>
+                  {ep.title}
+                </h1>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(ep.title || '');
+                    setCopiedTitle(true);
+                    setTimeout(() => setCopiedTitle(false), 1800);
+                  }}
+                  style={{
+                    padding: '6px 10px',
+                    borderRadius: '8px',
+                    border: '1px solid #52463a',
+                    background: '#2a241d',
+                    color: '#f5ede0',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    flexShrink: 0,
+                  }}
+                >
+                  {copiedTitle ? '✓ コピー済' : '📋 コピー'}
+                </button>
+              </div>
             </div>
 
             {lines.length === 0 ? (

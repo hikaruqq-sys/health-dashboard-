@@ -773,14 +773,27 @@ export default function PodcastTab() {
                     📋 コピー
                   </button>
                 </div>
-                <input
-                  type="text"
-                  value={selectedEp.title}
-                  onChange={(e) => updateSelected({ title: e.target.value })}
-                  placeholder="エピソードタイトル"
-                  className="w-full text-base sm:text-lg font-black px-2.5 py-1.5 rounded border"
-                  style={{ background: 'var(--bg-card2)', borderColor: 'var(--border)', color: 'var(--text)' }}
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={selectedEp.title}
+                    onChange={(e) => updateSelected({ title: e.target.value })}
+                    placeholder="エピソードタイトル"
+                    className="flex-1 min-w-0 text-base sm:text-lg font-black px-2.5 py-1.5 rounded border"
+                    style={{ background: 'var(--bg-card2)', borderColor: 'var(--border)', color: 'var(--text)' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(selectedEp.title).catch(() => {});
+                      notify('📋 タイトルをコピーしました');
+                    }}
+                    className="px-2.5 py-2 rounded border text-xs font-bold shrink-0"
+                    style={{ borderColor: 'var(--border)', background: 'var(--bg-card2)' }}
+                  >
+                    📋 コピー
+                  </button>
+                </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <input
