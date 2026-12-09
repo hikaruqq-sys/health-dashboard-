@@ -299,52 +299,74 @@ export async function answerWithPersonalAI(userMessage: string): Promise<string>
 
   const userPrompt = `${blocks.join('\n\n')}\n\n${historyText}\n\n【ユーザーからの今のメッセージ】\n${q}`;
 
-  try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-          generationConfig: {
-            temperature: 0.6,
-            maxOutputTokens: 1200,
-          },
-        }),
-        signal: AbortSignal.timeout(22000),
+  const MODELS = ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-2.5-flash-lite'];
+  let answer = '';
+  let lastErr = '';
+
+  for (const model of MODELS) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+            generationConfig: {
+              temperature: 0.6,
+              maxOutputTokens: 1200,
+            },
+          }),
+          signal: AbortSignal.timeout(18000),
+        }
+      );
+      if (!res.ok) {
+        lastErr = `${model} HTTP ${res.status}`;
+        continue;
       }
-    );
-    if (!res.ok) {
-      const errTxt = await res.text().catch(() => '');
-      return `⚠️ AI分析中にエラーが起きました (HTTP ${res.status}): ${errTxt.slice(0, 120)}`;
+      const json = await res.json();
+      const textOut = String(json?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+      if (textOut) {
+        answer = textOut;
+        break;
+      }
+    } catch (err) {
+      lastErr = `${model}: ${String(err).slice(0, 60)}`;
     }
-    const json = await res.json();
-    const answer = (
-      json?.candidates?.[0]?.content?.parts?.[0]?.text ||
-      'うまく分析結果を生成できませんでした。もう少し具体的に聞いてみてください！'
-    ).trim();
-
-    // Persist short conversation memory for follow-ups
-    if (supabase) {
-      const nextHistory: ChatTurn[] = [
-        ...history,
-        { role: 'user' as const, text: q.slice(0, 300), at: new Date().toISOString() },
-        { role: 'assistant' as const, text: String(answer).slice(0, 400), at: new Date().toISOString() },
-      ].slice(-6);
-      await supabase
-        .from('lifeplan_kv')
-        .upsert({
-          key: CHAT_HISTORY_KEY,
-          data: nextHistory,
-          updated_at: new Date().toISOString(),
-        })
-        .then(() => {});
-    }
-
-    return answer.slice(0, 4500);
-  } catch (err) {
-    return `⚠️ AI応答がタイムアウトまたはエラーになりました：${String(err).slice(0, 120)}`;
   }
+
+  if (!answer) {
+    // Guaranteed helpful fallback instead of raw error
+    const recentSpendText = recentMonths
+      .slice(-3)
+      .map((m) => `・${m}: ¥${Math.round(monthTotals.get(m) || 0).toLocaleString()}`)
+      .join('\n');
+    return (
+      `いまAIモデルの応答が少し混み合っているみたい（${lastErr}）🙏\n` +
+      `手元の最新データだけ先に共有するね：\n` +
+      `・持ち物登録数: ${activeGear.length}点\n` +
+      `・直近の買い物合計:\n${recentSpendText || 'データなし'}\n\n` +
+      `もう少ししたらもう一度送ってみてね！`
+    );
+  }
+
+  // Persist short conversation memory for follow-ups
+  if (supabase) {
+    const nextHistory: ChatTurn[] = [
+      ...history,
+      { role: 'user' as const, text: q.slice(0, 300), at: new Date().toISOString() },
+      { role: 'assistant' as const, text: String(answer).slice(0, 400), at: new Date().toISOString() },
+    ].slice(-6);
+    await supabase
+      .from('lifeplan_kv')
+      .upsert({
+        key: CHAT_HISTORY_KEY,
+        data: nextHistory,
+        updated_at: new Date().toISOString(),
+      })
+      .then(() => {});
+  }
+
+  return answer.slice(0, 4500);
 }

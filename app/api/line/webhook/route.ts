@@ -9,6 +9,7 @@ import {
   verifyLineSignature,
 } from '@/lib/line';
 import { answerWithPersonalAI } from '@/lib/line-ai';
+import { tryIngestEconomicMetricFromLine } from '@/lib/line-econ';
 
 export const maxDuration = 30;
 
@@ -161,7 +162,14 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      // 4. 自由な質問・分析・振り返りは Gemini 2.5 Flash + Supabase実データで回答！
+      // 4. 経済指標の数値入力（例: 「米CPI 3.5%」「米10年債 4.85 日10年債 2.8」）→ Money Dashboardへ直接保存＆タスク完了
+      const econReply = await tryIngestEconomicMetricFromLine(txt);
+      if (econReply) {
+        await replyLine(replyToken, [{ type: 'text', text: econReply }]);
+        continue;
+      }
+
+      // 5. 自由な質問・分析・振り返りは Gemini + Supabase実データで回答！
       const aiReply = await answerWithPersonalAI(txt);
       await replyLine(replyToken, [{ type: 'text', text: aiReply }]);
     }

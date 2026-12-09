@@ -25,6 +25,37 @@ export async function GET(req: NextRequest) {
   }
 
   const mode = req.nextUrl.searchParams.get('mode') || 'health';
+  if (mode === 'earnings_weight') {
+    try {
+      const todayIso = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+      const [widgetData, calRes] = await Promise.all([
+        loadWidgetData().catch(() => null),
+        supabase ? supabase.from('lifeplan_kv').select('data').eq('key', CALENDAR_KEY).maybeSingle() : Promise.resolve({ data: null }),
+      ]);
+      const customTasks = Array.isArray(calRes.data?.data) ? (calRes.data.data as Record<string, unknown>[]) : [];
+      const earnings = customTasks
+        .filter((t) => String(t.category || '') === 'ir' || /決算/.test(String(t.label || '')))
+        .map((t) => ({
+          id: String(t.id || ''),
+          date: String(t.date || ''),
+          label: String(t.label || '').replace(/^決算:\s*/, ''),
+        }))
+        .filter((e) => e.date >= todayIso)
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .slice(0, 5);
+
+      const weight = Array.isArray(widgetData?.weight) ? widgetData.weight.slice(-30) : [];
+      return NextResponse.json({
+        ok: true,
+        today: todayIso,
+        earnings,
+        weight,
+        companiesUrl: 'https://money-dashboard-iota-three.vercel.app/companies',
+      });
+    } catch (e) {
+      return NextResponse.json({ ok: false, error: String(e) }, { status: 500 });
+    }
+  }
   if (mode === 'tasks') {
     try {
       const todayIso = new Date().toISOString().slice(0, 10);

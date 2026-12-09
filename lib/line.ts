@@ -106,7 +106,22 @@ function resolveTaskAction(task: { id: string; label: string; targetApp: string 
   if (/Stocks|決算/i.test(txt)) {
     return { url: 'https://money-dashboard-iota-three.vercel.app/companies', buttonLabel: '🏢 決算ページ', isCsv: false };
   }
-  if (/Macro|経済|雇用統計|10年債|CPI|短観/i.test(txt)) {
+  if (/雇用統計|rec_nfp|econ_2026-12-04/i.test(txt)) {
+    return { url: 'https://jp.investing.com/economic-calendar/nonfarm-payrolls-227', buttonLabel: '📊 Investing確認', isCsv: false };
+  }
+  if (/米CPI|rec_cpi|econ_2026-12-10/i.test(txt)) {
+    return { url: 'https://jp.investing.com/economic-calendar/cpi-733', buttonLabel: '📊 Investing確認', isCsv: false };
+  }
+  if (/PPI/i.test(txt)) {
+    return { url: 'https://jp.investing.com/economic-calendar/core-ppi-735', buttonLabel: '📊 Investing確認', isCsv: false };
+  }
+  if (/10年債|rec_yield/i.test(txt)) {
+    return { url: 'https://jp.investing.com/rates-bonds/u.s.-10-year-bond-yield', buttonLabel: '📊 10年債確認', isCsv: false };
+  }
+  if (/短観/i.test(txt)) {
+    return { url: 'https://www.boj.or.jp/statistics/tk/', buttonLabel: '🏛️ 日銀短観確認', isCsv: false };
+  }
+  if (/Macro|経済/i.test(txt)) {
     return { url: 'https://money-dashboard-iota-three.vercel.app/economics', buttonLabel: '📈 経済ページ', isCsv: false };
   }
   if (/Budget|MoneyForward|MF/i.test(txt)) {

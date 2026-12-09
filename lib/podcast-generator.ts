@@ -39,43 +39,46 @@ export async function generatePodcastFromMemo(weeklyMemo: string): Promise<Gener
 
   const userContent = `Based on this week's daily log (Sunday to Saturday), generate the complete episode JSON:\n\n${weeklyMemo.slice(0, 8000)}`;
 
-  try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: PODCAST_SKILL_PROMPT }] },
-          contents: [{ role: 'user', parts: [{ text: userContent }] }],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.7,
-            maxOutputTokens: 4096,
-          },
-        }),
-        signal: AbortSignal.timeout(45000),
+  const MODELS = ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-2.5-flash-lite'];
+  for (const model of MODELS) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: PODCAST_SKILL_PROMPT }] },
+            contents: [{ role: 'user', parts: [{ text: userContent }] }],
+            generationConfig: {
+              responseMimeType: 'application/json',
+              temperature: 0.7,
+              maxOutputTokens: 4096,
+            },
+          }),
+          signal: AbortSignal.timeout(45000),
+        }
+      );
+      if (!res.ok) continue;
+      const json = await res.json();
+      const raw = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const cleaned = raw.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+      const parsed = JSON.parse(cleaned);
+      if (parsed?.title && parsed?.script) {
+        return {
+          title: String(parsed.title).trim().slice(0, 110),
+          description: String(parsed.description || '').trim(),
+          script: String(parsed.script).trim(),
+          recordingGuide: String(parsed.recordingGuide || '').trim(),
+          theme: parsed.theme ? String(parsed.theme).trim().slice(0, 30) : undefined,
+          thoughtTitle: parsed.thoughtTitle ? String(parsed.thoughtTitle).trim().slice(0, 28) : undefined,
+          thoughtSummary: parsed.thoughtSummary ? String(parsed.thoughtSummary).trim().slice(0, 240) : undefined,
+          thoughtAxis: parsed.thoughtAxis ? String(parsed.thoughtAxis).trim() : undefined,
+        };
       }
-    );
-    if (!res.ok) return null;
-    const json = await res.json();
-    const raw = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    const cleaned = raw.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
-    const parsed = JSON.parse(cleaned);
-    if (parsed?.title && parsed?.script) {
-      return {
-        title: String(parsed.title).trim().slice(0, 110),
-        description: String(parsed.description || '').trim(),
-        script: String(parsed.script).trim(),
-        recordingGuide: String(parsed.recordingGuide || '').trim(),
-        theme: parsed.theme ? String(parsed.theme).trim().slice(0, 30) : undefined,
-        thoughtTitle: parsed.thoughtTitle ? String(parsed.thoughtTitle).trim().slice(0, 28) : undefined,
-        thoughtSummary: parsed.thoughtSummary ? String(parsed.thoughtSummary).trim().slice(0, 240) : undefined,
-        thoughtAxis: parsed.thoughtAxis ? String(parsed.thoughtAxis).trim() : undefined,
-      };
+    } catch {
+      // try next model
     }
-  } catch {
-    // fallback handled by caller
   }
   return null;
 }
