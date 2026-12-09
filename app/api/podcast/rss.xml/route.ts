@@ -77,6 +77,8 @@ export async function GET() {
     <link>${SITE_URL}</link>
     <atom:link href="${SITE_URL}/api/podcast/rss.xml" rel="self" type="application/rss+xml" />
     <language>es-mx</language>
+    <managingEditor>hikaruqq@gmail.com (Mi Vecino Salaryman)</managingEditor>
+    <webMaster>hikaruqq@gmail.com (Mi Vecino Salaryman)</webMaster>
     <description><![CDATA[Más japonés que el sushi, pero con corazón mexicano. Reflexiones semanales de un salaryman en Tokio sobre trabajo, familia, tenis y bienestar.]]></description>
     <itunes:author>Mi Vecino Salaryman</itunes:author>
     <itunes:summary>Reflexiones semanales de un salaryman japonés en Tokio con corazón mexicano.</itunes:summary>
@@ -102,7 +104,7 @@ ${itemsXml}
     status: 200,
     headers: {
       'Content-Type': 'application/rss+xml; charset=utf-8',
-      'Cache-Control': 'public, max-age=300',
+      'Cache-Control': 'no-cache, max-age=0',
     },
   });
 }
