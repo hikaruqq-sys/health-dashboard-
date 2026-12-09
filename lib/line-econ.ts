@@ -156,10 +156,11 @@ JSONのみ出力:
     .eq('id', SUPABASE_DOC_ID)
     .maybeSingle();
 
-  let bundle: { monthlyMetrics?: MonthlyMetric[]; tankanQuarters?: unknown[]; insights?: unknown[] } = {
-    monthlyMetrics: [],
-    tankanQuarters: [],
-    insights: [],
+  let bundle: { version?: number; monthly?: MonthlyMetric[]; quarterly?: unknown[]; memos?: unknown[]; lastSavedAt?: string } = {
+    version: 6,
+    monthly: [],
+    quarterly: [],
+    memos: [],
   };
   if (data?.summary) {
     try {
@@ -167,7 +168,7 @@ JSONのみ出力:
     } catch {}
   }
 
-  const list: MonthlyMetric[] = Array.isArray(bundle.monthlyMetrics) ? [...bundle.monthlyMetrics] : [];
+  const list: MonthlyMetric[] = Array.isArray(bundle.monthly) ? [...bundle.monthly] : [];
   let row = list.find((m) => m.month === targetYm);
   if (!row) {
     row = { month: targetYm };
@@ -177,7 +178,9 @@ JSONのみ出力:
     row[u.field] = u.value;
   }
   list.sort((a, b) => a.month.localeCompare(b.month));
-  bundle.monthlyMetrics = list;
+  bundle.version = 6;
+  bundle.monthly = list;
+  bundle.lastSavedAt = new Date().toISOString();
 
   await supabase.from('macro_indicators').upsert(
     {
