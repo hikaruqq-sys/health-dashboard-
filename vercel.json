@@ -7,6 +7,14 @@
     {
       "path": "/api/line/podcast-remind",
       "schedule": "0 9 * * 6"
+    },
+    {
+      "path": "/api/line/habit-report",
+      "schedule": "0 8 * * 0"
+    },
+    {
+      "path": "/api/line/match-notify",
+      "schedule": "0 8 * * *"
     }
   ]
 }

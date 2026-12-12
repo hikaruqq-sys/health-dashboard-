@@ -29,8 +29,13 @@ export function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  // 1b. Vercel Cron からの /api/line/notify-tasks & /api/line/podcast-remind 実行を許可
-  if (pathname === "/api/line/notify-tasks" || pathname === "/api/line/podcast-remind") {
+  // 1b. Vercel Cron からの /api/line/* 通知エンドポイント実行を許可
+  if (
+    pathname === "/api/line/notify-tasks" ||
+    pathname === "/api/line/podcast-remind" ||
+    pathname === "/api/line/habit-report" ||
+    pathname === "/api/line/match-notify"
+  ) {
     const cronSecret = process.env.CRON_SECRET;
     const authHeader = req.headers.get("authorization");
     const ua = req.headers.get("user-agent") || "";
@@ -54,6 +59,9 @@ export function middleware(req: NextRequest) {
     pathname === "/api/meals/sync" ||
     pathname === "/upload" ||
     pathname === "/podcast/read" ||
+    pathname === "/habits" ||
+    pathname === "/api/habits" ||
+    pathname === "/api/habits/sync" ||
     pathname === "/api/podcast/latest" ||
     pathname === "/api/podcast/publish" ||
     pathname.startsWith("/api/iphone/") ||
