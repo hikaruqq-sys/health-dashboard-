@@ -21,7 +21,6 @@ const ICON_PRESETS = ['🏃‍♂️', '🧘', '🎾', '💪', '📚', '🇪🇸
 export default function HabitsPage() {
   const [data, setData] = useState<HabitsApiResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [selectedHabitId, setSelectedHabitId] = useState<string>('run');
   const [toast, setToast] = useState<string>('');
 
   // Panels
@@ -58,16 +57,13 @@ export default function HabitsPage() {
       const json: HabitsApiResponse = await res.json();
       if (json.ok) {
         setData(json);
-        if (json.stats.length > 0 && !json.stats.some((s) => s.habit.id === selectedHabitId)) {
-          setSelectedHabitId(json.stats[0].habit.id);
-        }
       }
     } catch {
       showToast('⚠️ データの読み込みに失敗しました');
     } finally {
       setLoading(false);
     }
-  }, [selectedHabitId]);
+  }, []);
 
   useEffect(() => {
     load();
@@ -110,7 +106,6 @@ export default function HabitsPage() {
       setNewName('');
       setShowAddForm(false);
       setData((prev) => (prev ? { ...prev, stats: out.stats } : prev));
-      if (out.habit?.id) setSelectedHabitId(out.habit.id);
       showToast(`✨ 「${out.habit?.name}」を追加しました`);
     }
   };
@@ -157,22 +152,7 @@ export default function HabitsPage() {
   };
 
   const stats = data?.stats || [];
-  const activeStat = stats.find((s) => s.habit.id === selectedHabitId) || stats[0];
-  const last12Months = activeStat?.monthlySeries.map((m) => m.month) || [];
-
-  const maxMonthlyCount = Math.max(
-    activeStat?.habit.monthlyTarget || 10,
-    ...(activeStat?.monthlySeries.map((m) => m.count) || [1]),
-    4
-  );
-
-  // Build 26-week columns for heatmap
-  const heatmapWeeks: { date: string; count: number }[][] = [];
-  if (activeStat) {
-    for (let i = 0; i < activeStat.heatmap.length; i += 7) {
-      heatmapWeeks.push(activeStat.heatmap.slice(i, i + 7));
-    }
-  }
+  const last12Months = stats[0]?.monthlySeries.map((m) => m.month) || [];
 
   return (
     <div
@@ -217,7 +197,7 @@ export default function HabitsPage() {
                 setShowNotionImport((v) => !v);
                 setShowAddForm(false);
                 setShowSyncGuide(false);
-                if (activeStat) setImportHabitId(activeStat.habit.id);
+                if (stats[0]) setImportHabitId(stats[0].habit.id);
               }}
               className="rounded-lg border border-[#4a3f32] bg-[#241f1a] px-3 py-1.5 text-xs font-bold text-[#e2d6c4] hover:bg-[#2f2820]"
             >
@@ -487,16 +467,10 @@ export default function HabitsPage() {
               {stats.map((s) => {
                 const pct = Math.min(100, Math.round((s.thisMonthCount / Math.max(1, s.habit.monthlyTarget)) * 100));
                 const diffMonth = s.thisMonthCount - s.prevMonthToDateCount;
-                const isSelected = activeStat?.habit.id === s.habit.id;
                 return (
                   <article
                     key={s.habit.id}
-                    onClick={() => setSelectedHabitId(s.habit.id)}
-                    className={`cursor-pointer rounded-2xl border p-4 transition ${
-                      isSelected
-                        ? 'border-[#d9a84e] bg-[#2a231c] shadow-lg'
-                        : 'border-[#3a3228] bg-[#241f1a] hover:border-[#5a4c3c]'
-                    }`}
+                    className="rounded-2xl border border-[#3a3228] bg-[#241f1a] p-4 transition hover:border-[#5a4c3c]"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2">
@@ -504,17 +478,18 @@ export default function HabitsPage() {
                         <div>
                           <h2 className="text-sm font-extrabold text-[#f5ede0]">{s.habit.name}</h2>
                           <span className="text-[10px] text-[#a99b88]">
-                            {s.habit.source.startsWith('healthkit') ? '⌚ Appleヘルスケア自動' : '✍️ 手動 / LINE'}
+                            {s.habit.id === 'run'
+                              ? '⌚ Appleヘルスケア自動（1.0km以上で完了）'
+                              : s.habit.source.startsWith('healthkit')
+                              ? '⌚ Appleヘルスケア自動（柔軟）'
+                              : '✍️ 手動 / LINE'}
                           </span>
                         </div>
                       </div>
                       {s.habit.id !== 'run' && s.habit.id !== 'stretch' && (
                         <button
                           type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDeleteHabit(s.habit.id, s.habit.name);
-                          }}
+                          onClick={() => handleDeleteHabit(s.habit.id, s.habit.name)}
                           className="text-xs text-[#a99b88] hover:text-red-400"
                           title="削除"
                         >
@@ -560,10 +535,7 @@ export default function HabitsPage() {
 
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleDate(s.habit.id, data?.todayIso);
-                      }}
+                      onClick={() => toggleDate(s.habit.id, data?.todayIso)}
                       className={`mt-3 w-full rounded-xl py-2 text-xs font-extrabold transition ${
                         s.todayDone
                           ? 'border border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
@@ -577,136 +549,147 @@ export default function HabitsPage() {
               })}
             </section>
 
-            {/* Section 2: Monthly Trend Bar Chart (12 Months) */}
-            {activeStat && (
-              <section className="rounded-2xl border border-[#3a3228] bg-[#241f1a] p-4 md:p-5">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-sm font-extrabold text-[#f5ede0] md:text-base">
-                      📊 {activeStat.habit.icon} {activeStat.habit.name} — 月別カウント推移（過去12ヶ月）
-                    </h2>
-                    <p className="text-xs text-[#a99b88]">
-                      月間目標: {activeStat.habit.monthlyTarget}回 · 過去月平均: {activeStat.monthlyAvg}回
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {stats.map((s) => (
-                      <button
-                        key={s.habit.id}
-                        type="button"
-                        onClick={() => setSelectedHabitId(s.habit.id)}
-                        className={`rounded-full px-3 py-1 text-xs font-bold transition ${
-                          activeStat.habit.id === s.habit.id
-                            ? 'bg-[#d9a84e] text-[#1a1714]'
-                            : 'border border-[#4a3f32] bg-[#1a1714] text-[#b8aa98]'
-                        }`}
-                      >
-                        {s.habit.icon} {s.habit.name}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Bar chart with target & average reference lines */}
-                <div className="relative mt-2 h-56 w-full pt-6">
-                  {/* Target dashed line */}
-                  <div
-                    className="pointer-events-none absolute left-0 right-0 border-t border-dashed border-[#d9a84e]/50"
-                    style={{
-                      bottom: `${28 + (activeStat.habit.monthlyTarget / maxMonthlyCount) * 168}px`,
-                    }}
+            {/* Section 2 & 3: Stacked Monthly Trend Charts & 6-Month Heatmaps for ALL Habits */}
+            <div className="space-y-6">
+              {stats.map((s) => {
+                const maxCount = Math.max(
+                  s.habit.monthlyTarget || 10,
+                  ...s.monthlySeries.map((m) => m.count),
+                  4
+                );
+                const weeks: { date: string; count: number }[][] = [];
+                for (let i = 0; i < s.heatmap.length; i += 7) {
+                  weeks.push(s.heatmap.slice(i, i + 7));
+                }
+                return (
+                  <section
+                    key={`viz-${s.habit.id}`}
+                    className="rounded-2xl border border-[#3a3228] bg-[#241f1a] p-4 md:p-5 space-y-5"
                   >
-                    <span className="absolute right-0 -top-4 text-[10px] font-bold text-[#d9a84e]">
-                      目標 {activeStat.habit.monthlyTarget}回
-                    </span>
-                  </div>
+                    {/* Monthly Bar Chart */}
+                    <div>
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h2 className="text-sm font-extrabold text-[#f5ede0] md:text-base">
+                            📊 {s.habit.icon} {s.habit.name} — 月別カウント推移（過去12ヶ月）
+                          </h2>
+                          <p className="text-xs text-[#a99b88]">
+                            月間目標: {s.habit.monthlyTarget}回 · 過去月平均: {s.monthlyAvg}回
+                            {s.habit.id === 'run' ? ' · 達成条件: 1.0km以上' : ''}
+                          </p>
+                        </div>
+                        <span
+                          className="rounded-full px-3 py-1 text-xs font-extrabold"
+                          style={{
+                            background: `${s.habit.color}22`,
+                            color: s.habit.color,
+                            border: `1px solid ${s.habit.color}55`,
+                          }}
+                        >
+                          今月 {s.thisMonthCount}回
+                        </span>
+                      </div>
 
-                  {/* Average dashed line */}
-                  {activeStat.monthlyAvg > 0 && (
-                    <div
-                      className="pointer-events-none absolute left-0 right-0 border-t border-dotted border-white/30"
-                      style={{
-                        bottom: `${28 + (activeStat.monthlyAvg / maxMonthlyCount) * 168}px`,
-                      }}
-                    >
-                      <span className="absolute left-0 -top-4 text-[10px] text-[#b8aa98]">
-                        平均 {activeStat.monthlyAvg}
-                      </span>
-                    </div>
-                  )}
-
-                  <div className="flex h-full items-end justify-between gap-1.5 sm:gap-2.5">
-                    {activeStat.monthlySeries.map((m) => {
-                      const barH = Math.max(4, Math.round((m.count / maxMonthlyCount) * 168));
-                      const isCurrent = m.month === data?.todayIso.slice(0, 7);
-                      return (
-                        <div key={m.month} className="flex flex-1 flex-col items-center">
-                          <span
-                            className="mb-1 text-[11px] font-extrabold"
-                            style={{ color: m.count > 0 ? activeStat.habit.color : '#6b6054' }}
-                          >
-                            {m.count}
-                          </span>
-                          <div
-                            className="w-full max-w-[36px] rounded-t-md transition-all duration-300"
-                            style={{
-                              height: `${barH}px`,
-                              background:
-                                m.count === 0
-                                  ? '#2f2820'
-                                  : isCurrent
-                                  ? activeStat.habit.color
-                                  : `${activeStat.habit.color}bb`,
-                              border: isCurrent ? '1px solid #fff' : 'none',
-                            }}
-                            title={`${m.month}: ${m.count}回${m.fromOverride ? ' (Notion取込)' : ''}`}
-                          />
-                          <span className="mt-1.5 text-[10px] text-[#a99b88]">
-                            {Number(m.month.slice(5, 7))}月
+                      <div className="relative mt-2 h-52 w-full pt-6">
+                        <div
+                          className="pointer-events-none absolute left-0 right-0 border-t border-dashed border-[#d9a84e]/50"
+                          style={{
+                            bottom: `${28 + (s.habit.monthlyTarget / maxCount) * 156}px`,
+                          }}
+                        >
+                          <span className="absolute right-0 -top-4 text-[10px] font-bold text-[#d9a84e]">
+                            目標 {s.habit.monthlyTarget}回
                           </span>
                         </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </section>
-            )}
 
-            {/* Section 3: 26-Week Heatmap */}
-            {activeStat && (
-              <section className="rounded-2xl border border-[#3a3228] bg-[#241f1a] p-4 md:p-5">
-                <div className="mb-3 flex items-center justify-between">
-                  <h2 className="text-sm font-extrabold text-[#f5ede0]">
-                    🗓️ {activeStat.habit.icon} {activeStat.habit.name} — 直近6ヶ月ヒートマップ
-                  </h2>
-                  <span className="text-[11px] text-[#a99b88]">マスをタップすると記録を切替できます</span>
-                </div>
-                <div className="overflow-x-auto pb-1">
-                  <div className="inline-flex gap-1">
-                    {heatmapWeeks.map((week, wIdx) => (
-                      <div key={wIdx} className="flex flex-col gap-1">
-                        {week.map((day) => (
-                          <button
-                            key={day.date}
-                            type="button"
-                            onClick={() => toggleDate(activeStat.habit.id, day.date)}
-                            title={`${day.date}: ${day.count > 0 ? `${day.count}回` : '未実施'}`}
-                            className="h-3.5 w-3.5 rounded-[3px] transition hover:scale-125"
+                        {s.monthlyAvg > 0 && (
+                          <div
+                            className="pointer-events-none absolute left-0 right-0 border-t border-dotted border-white/30"
                             style={{
-                              background: day.count > 0 ? activeStat.habit.color : '#1a1714',
-                              border:
-                                day.date === data?.todayIso
-                                  ? '1px solid #d9a84e'
-                                  : '1px solid rgba(255,255,255,0.06)',
+                              bottom: `${28 + (s.monthlyAvg / maxCount) * 156}px`,
                             }}
-                          />
-                        ))}
+                          >
+                            <span className="absolute left-0 -top-4 text-[10px] text-[#b8aa98]">
+                              平均 {s.monthlyAvg}
+                            </span>
+                          </div>
+                        )}
+
+                        <div className="flex h-full items-end justify-between gap-1.5 sm:gap-2.5">
+                          {s.monthlySeries.map((m) => {
+                            const barH = Math.max(4, Math.round((m.count / maxCount) * 156));
+                            const isCurrent = m.month === data?.todayIso.slice(0, 7);
+                            return (
+                              <div key={m.month} className="flex flex-1 flex-col items-center">
+                                <span
+                                  className="mb-1 text-[11px] font-extrabold"
+                                  style={{ color: m.count > 0 ? s.habit.color : '#6b6054' }}
+                                >
+                                  {m.count}
+                                </span>
+                                <div
+                                  className="w-full max-w-[36px] rounded-t-md transition-all duration-300"
+                                  style={{
+                                    height: `${barH}px`,
+                                    background:
+                                      m.count === 0
+                                        ? '#2f2820'
+                                        : isCurrent
+                                        ? s.habit.color
+                                        : `${s.habit.color}bb`,
+                                    border: isCurrent ? '1px solid #fff' : 'none',
+                                  }}
+                                  title={`${m.month}: ${m.count}回`}
+                                />
+                                <span className="mt-1.5 text-[10px] text-[#a99b88]">
+                                  {Number(m.month.slice(5, 7))}月
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
-                    ))}
-                  </div>
-                </div>
-              </section>
-            )}
+                    </div>
+
+                    {/* 6-Month Heatmap */}
+                    <div className="border-t border-[#3a3228] pt-4">
+                      <div className="mb-2.5 flex items-center justify-between">
+                        <h3 className="text-xs font-extrabold text-[#e2d6c4]">
+                          🗓️ {s.habit.icon} {s.habit.name} — 直近6ヶ月ヒートマップ
+                        </h3>
+                        <span className="text-[11px] text-[#a99b88]">
+                          マスをタップで記録切替
+                        </span>
+                      </div>
+                      <div className="overflow-x-auto pb-1">
+                        <div className="inline-flex gap-1">
+                          {weeks.map((week, wIdx) => (
+                            <div key={wIdx} className="flex flex-col gap-1">
+                              {week.map((day) => (
+                                <button
+                                  key={day.date}
+                                  type="button"
+                                  onClick={() => toggleDate(s.habit.id, day.date)}
+                                  title={`${day.date}: ${day.count > 0 ? `${day.count}回` : '未実施'}`}
+                                  className="h-3.5 w-3.5 rounded-[3px] transition hover:scale-125"
+                                  style={{
+                                    background: day.count > 0 ? s.habit.color : '#1a1714',
+                                    border:
+                                      day.date === data?.todayIso
+                                        ? '1px solid #d9a84e'
+                                        : '1px solid rgba(255,255,255,0.06)',
+                                  }}
+                                />
+                              ))}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
           </>
         )}
       </div>
