@@ -19,6 +19,28 @@ interface DocRecItem {
   genre: string;
   buzzReason: string;
   editingLesson: string;
+  url?: string;
+}
+
+function buildWatchUrl(title: string, platform: string): string {
+  const q = encodeURIComponent(title.trim());
+  const p = (platform || '').toLowerCase();
+  if (p.includes('netflix')) {
+    return `https://www.netflix.com/search?q=${q}`;
+  }
+  if (p.includes('amazon') || p.includes('prime')) {
+    return `https://www.amazon.co.jp/s?k=${q}&i=instant-video`;
+  }
+  if (p.includes('u-next') || p.includes('unext')) {
+    return `https://video.unext.jp/freeword?query=${q}`;
+  }
+  if (p.includes('youtube')) {
+    return `https://www.youtube.com/results?search_query=${q}`;
+  }
+  if (p.includes('nhk')) {
+    return `https://www.nhk.jp/search/?q=${q}`;
+  }
+  return `https://www.google.com/search?q=${encodeURIComponent(`${title} ${platform}`)}`;
 }
 
 function extractJsonArrayOrObject(raw: string): { items?: DocRecItem[]; introNote?: string } | null {
@@ -209,7 +231,13 @@ ${webBuzzHeadlines || '（一般知識からSNS・メディアで話題性の高
       }
     }
 
-    const items = (parsed?.items || []).slice(0, 3);
+    const items = (parsed?.items || []).slice(0, 3).map((it) => ({
+      ...it,
+      url:
+        typeof it.url === 'string' && /^https?:\/\//i.test(it.url)
+          ? it.url
+          : buildWatchUrl(it.title, it.platform),
+    }));
     if (items.length === 0) {
       return NextResponse.json(
         { ok: false, error: `Failed to generate documentary recommendations (${errors.join(', ')})` },
@@ -254,6 +282,29 @@ ${webBuzzHeadlines || '（一般知識からSNS・メディアで話題性の高
           size: 'xs',
           color: '#93c5fd',
           wrap: true,
+        },
+        {
+          type: 'box',
+          layout: 'horizontal',
+          margin: 'sm',
+          backgroundColor: '#2d261f',
+          cornerRadius: 'sm',
+          paddingAll: 'xs',
+          action: {
+            type: 'uri',
+            label: '作品を開く',
+            uri: `${it.url}${it.url.includes('?') ? '&' : '?'}openExternalBrowser=1`,
+          },
+          contents: [
+            {
+              type: 'text',
+              text: `🔗 ${it.platform} で作品を見る / 検索 ↗`,
+              size: 'xs',
+              weight: 'bold',
+              color: '#d9a84e',
+              align: 'center',
+            },
+          ],
         },
       ],
     }));
