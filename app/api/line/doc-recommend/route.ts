@@ -106,6 +106,27 @@ export async function GET(req: NextRequest) {
       .map((p) => `${String(p.title || '')}: ${String(p.theme || '')}`)
       .filter(Boolean);
 
+    // Fetch recent Japanese documentary buzz headlines via Google News RSS (free, no quota issues)
+    let webBuzzHeadlines = '';
+    try {
+      const rssUrl =
+        'https://news.google.com/rss/search?q=' +
+        encodeURIComponent('ドキュメンタリー (Netflix OR NHK OR Amazon Prime OR SNS OR 話題) when:30d') +
+        '&hl=ja&gl=JP&ceid=JP:ja';
+      const rssRes = await fetch(rssUrl, { signal: AbortSignal.timeout(5000) });
+      if (rssRes.ok) {
+        const xml = await rssRes.text();
+        const titles = [...xml.matchAll(/<item>[\s\S]*?<title>([\s\S]*?)<\/title>/g)]
+          .map((m) => m[1].replace(/<!\[CDATA\[|\]\]>/g, '').trim())
+          .slice(0, 12);
+        if (titles.length > 0) {
+          webBuzzHeadlines = titles.map((t) => `- ${t}`).join('\n');
+        }
+      }
+    } catch {
+      // ignore RSS fetch error
+    }
+
     const prompt = `あなたは動画編集・ドキュメンタリー構成に精通したキュレーターです。
 今日の日付(JST): ${todayIso}
 
@@ -128,8 +149,11 @@ ${recentPodThemes.join('\n') || 'なし'}
 ■ 過去にこの通知でおすすめ済みのタイトル（重複禁止）:
 ${prevRecs.slice(0, 40).join(' / ') || 'なし'}
 
+■ 直近のWeb・SNSドキュメンタリー話題見出し（参考）:
+${webBuzzHeadlines || '（一般知識からSNS・メディアで話題性の高い作品を選定）'}
+
 【ミッション】
-Google検索も活用して、**今SNS（X・YouTube・Filmarks等）でバズっている・話題になっているドキュメンタリー**の中から、ユーザーの関心（仕事・生き方・テクノロジー/AI・スポーツ・旅/異文化・家族など）やLife Log動画編集の学びに繋がる **おすすめ3本** を選んでください。
+**SNS（X・YouTube・Filmarks等）で話題・バズっているドキュメンタリー（名作・最新作含む）**の中から、ユーザーの関心（仕事・生き方・テクノロジー/AI・スポーツ・旅/異文化・家族など）やLife Log動画編集の学びに繋がる **おすすめ3本** を選んでください。
 
 【絶対条件】
 1. 3本は**できるだけ異なるジャンル・異なる配信媒体**に分散させること（例：Netflix / NHK・NHKスペシャル・ドキュメント72時間 / Amazon Prime Video / U-NEXT / YouTubeドキュメンタリー等）。
@@ -150,9 +174,9 @@ Google検索も活用して、**今SNS（X・YouTube・Filmarks等）でバズ�
 }`;
 
     let parsed: { items?: DocRecItem[]; introNote?: string } | null = null;
+    const errors: string[] = [];
 
-    // Try Gemini with Google Search Grounding first so SNS buzz is real-time
-    for (const model of ['gemini-2.5-flash', 'gemini-3-flash-preview']) {
+    for (const model of ['gemini-3-flash-preview', 'gemini-3.5-flash-lite', 'gemini-flash-latest']) {
       try {
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
@@ -161,13 +185,15 @@ Google検索も活用して、**今SNS（X・YouTube・Filmarks等）でバズ�
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               contents: [{ role: 'user', parts: [{ text: prompt }] }],
-              tools: [{ google_search: {} }],
-              generationConfig: { temperature: 0.7 },
+              generationConfig: { responseMimeType: 'application/json', temperature: 0.7 },
             }),
-            signal: AbortSignal.timeout(25000),
+            signal: AbortSignal.timeout(22000),
           }
         );
-        if (!res.ok) continue;
+        if (!res.ok) {
+          errors.push(`${model}:${res.status}`);
+          continue;
+        }
         const j = await res.json();
         const parts = (j?.candidates?.[0]?.content?.parts || []) as { text?: string }[];
         const fullText = parts.map((p) => p.text || '').join('\n');
@@ -176,35 +202,19 @@ Google検索も活用して、**今SNS（X・YouTube・Filmarks等）でバズ�
           parsed = candidate;
           break;
         }
-      } catch {
+        errors.push(`${model}:parse_failed`);
+      } catch (err) {
+        errors.push(`${model}:${String(err)}`);
         continue;
-      }
-    }
-
-    // Fallback without search tool if grounding failed
-    if (!parsed) {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: prompt }] }],
-            generationConfig: { responseMimeType: 'application/json', temperature: 0.7 },
-          }),
-          signal: AbortSignal.timeout(20000),
-        }
-      );
-      if (res.ok) {
-        const j = await res.json();
-        const raw = String(j?.candidates?.[0]?.content?.parts?.[0]?.text || '');
-        parsed = extractJsonArrayOrObject(raw);
       }
     }
 
     const items = (parsed?.items || []).slice(0, 3);
     if (items.length === 0) {
-      return NextResponse.json({ ok: false, error: 'Failed to generate documentary recommendations' }, { status: 502 });
+      return NextResponse.json(
+        { ok: false, error: `Failed to generate documentary recommendations (${errors.join(', ')})` },
+        { status: 502 }
+      );
     }
 
     const itemBoxes = items.map((it, idx) => ({
