@@ -4,6 +4,7 @@ import {
   getJstTodayIso,
   loadHabitStore,
   saveHabitStore,
+  syncSpanishAppIntoHabitStore,
   type HabitDef,
   type HabitSource,
 } from '@/lib/habit-tracker';
@@ -13,7 +14,8 @@ const WIDGET_SECRET = process.env.WIDGET_SECRET || '0a0b42d75ffabbd9acd1e5fa2fe8
 export async function GET() {
   try {
     const todayIso = getJstTodayIso();
-    const store = await loadHabitStore();
+    const rawStore = await loadHabitStore();
+    const store = await syncSpanishAppIntoHabitStore(rawStore);
     const stats = computeHabitStats(store, todayIso);
     return NextResponse.json({
       ok: true,

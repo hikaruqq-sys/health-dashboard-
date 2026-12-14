@@ -482,11 +482,13 @@ export default function HabitsPage() {
                               ? '⌚ Appleヘルスケア自動（1.0km以上で完了）'
                               : s.habit.source.startsWith('healthkit')
                               ? '⌚ Appleヘルスケア自動（柔軟）'
+                              : s.habit.source === 'spanish_speaking' || s.habit.source === 'spanish_quiz'
+                              ? '🇪🇸 スペイン語アプリ自動同期'
                               : '✍️ 手動 / LINE'}
                           </span>
                         </div>
                       </div>
-                      {s.habit.id !== 'run' && s.habit.id !== 'stretch' && (
+                      {!['run', 'stretch', 'spanish_speaking', 'spanish_quiz'].includes(s.habit.id) && (
                         <button
                           type="button"
                           onClick={() => handleDeleteHabit(s.habit.id, s.habit.name)}

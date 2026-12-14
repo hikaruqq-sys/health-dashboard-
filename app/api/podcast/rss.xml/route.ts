@@ -87,6 +87,7 @@ export async function GET() {
       <itunes:email>hikaruqq@gmail.com</itunes:email>
     </itunes:owner>
     <itunes:explicit>false</itunes:explicit>
+    <itunes:type>episodic</itunes:type>
     <itunes:category text="Society &amp; Culture">
       <itunes:category text="Personal Journals" />
     </itunes:category>

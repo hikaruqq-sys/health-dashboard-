@@ -2,7 +2,13 @@ import { supabase } from '@/lib/supabase';
 
 export const HABIT_TRACKER_KV_KEY = 'agy_habit_tracker_v1';
 
-export type HabitSource = 'healthkit_run' | 'healthkit_stretch' | 'healthkit_other' | 'manual';
+export type HabitSource =
+  | 'healthkit_run'
+  | 'healthkit_stretch'
+  | 'healthkit_other'
+  | 'spanish_speaking'
+  | 'spanish_quiz'
+  | 'manual';
 
 export interface HabitDef {
   id: string;
@@ -22,7 +28,7 @@ export interface HabitLog {
   date: string; // YYYY-MM-DD (JST)
   count: number;
   value?: number;
-  source: 'healthkit' | 'manual' | 'line' | 'notion';
+  source: 'healthkit' | 'manual' | 'line' | 'notion' | 'spanish_app';
   note?: string;
   createdAt: string;
 }
@@ -54,6 +60,24 @@ export const DEFAULT_HABITS: HabitDef[] = [
     color: '#4ade80',
     monthlyTarget: 20,
     source: 'healthkit_stretch',
+    active: true,
+  },
+  {
+    id: 'spanish_speaking',
+    name: 'スペイン語スピーキング',
+    icon: '🗣️',
+    color: '#f59e0b',
+    monthlyTarget: 12,
+    source: 'spanish_speaking',
+    active: true,
+  },
+  {
+    id: 'spanish_quiz',
+    name: 'スペイン語クイズ',
+    icon: '🇪🇸',
+    color: '#ec4899',
+    monthlyTarget: 20,
+    source: 'spanish_quiz',
     active: true,
   },
 ];
@@ -89,20 +113,110 @@ export async function loadHabitStore(): Promise<HabitTrackerStore> {
     .maybeSingle();
 
   const raw = data?.data as Partial<HabitTrackerStore> | null | undefined;
-  if (!raw || !Array.isArray(raw.habits) || raw.habits.length === 0) {
-    return {
-      habits: DEFAULT_HABITS,
-      logs: Array.isArray(raw?.logs) ? raw.logs : [],
-      monthlyOverrides: raw?.monthlyOverrides && typeof raw.monthlyOverrides === 'object' ? raw.monthlyOverrides : {},
-      lastSyncedAt: raw?.lastSyncedAt,
-    };
+  const baseHabits = !raw || !Array.isArray(raw.habits) || raw.habits.length === 0 ? [...DEFAULT_HABITS] : [...raw.habits];
+  // Ensure built-in Spanish habits exist even for pre-existing stores
+  for (const def of DEFAULT_HABITS) {
+    if (!baseHabits.some((h) => h.id === def.id)) {
+      baseHabits.push(def);
+    }
   }
+
   return {
-    habits: raw.habits,
-    logs: Array.isArray(raw.logs) ? raw.logs : [],
-    monthlyOverrides: raw.monthlyOverrides && typeof raw.monthlyOverrides === 'object' ? raw.monthlyOverrides : {},
-    lastSyncedAt: raw.lastSyncedAt,
+    habits: baseHabits,
+    logs: Array.isArray(raw?.logs) ? raw.logs : [],
+    monthlyOverrides: raw?.monthlyOverrides && typeof raw.monthlyOverrides === 'object' ? raw.monthlyOverrides : {},
+    lastSyncedAt: raw?.lastSyncedAt,
   };
+}
+
+const SPANISH_SYNC_URL = 'https://spanish-app-kappa-mauve.vercel.app/api/sync';
+
+export async function syncSpanishAppIntoHabitStore(store: HabitTrackerStore): Promise<HabitTrackerStore> {
+  try {
+    const res = await fetch(SPANISH_SYNC_URL, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return store;
+    const json = await res.json();
+    const rec = (json?.record || json || {}) as Record<string, unknown>;
+    const backup = (rec.backup && typeof rec.backup === 'object' ? rec.backup : {}) as Record<string, unknown>;
+
+    const speakingDates = new Map<string, string>(); // date -> topic
+    if (Array.isArray(backup.sessions)) {
+      for (const s of backup.sessions as Record<string, unknown>[]) {
+        const dt = String(s?.date || '').slice(0, 10);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(dt)) {
+          speakingDates.set(dt, String(s?.topic || 'Speaking'));
+        }
+      }
+    }
+
+    const quizDates = new Map<string, string>(); // date -> score summary
+    if (Array.isArray(backup.hist)) {
+      for (const h of backup.hist as Record<string, unknown>[]) {
+        const dt = String(h?.date || '').slice(0, 10);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(dt) && Number(h?.total || 0) > 0) {
+          quizDates.set(dt, `${h.score ?? 0}/${h.total}`);
+        }
+      }
+    }
+    if (rec.quizDone === true && typeof rec.quizDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rec.quizDate)) {
+      quizDates.set(rec.quizDate, `${rec.quizScore ?? 0}/${rec.quizTotal ?? 0}`);
+    }
+
+    const existingKeys = new Set(store.logs.map((l) => `${l.habitId}|${l.date}`));
+    const mergedLogs = [...store.logs];
+    const nowIso = new Date().toISOString();
+    let changed = false;
+
+    for (const [dt, topic] of speakingDates.entries()) {
+      const k = `spanish_speaking|${dt}`;
+      if (!existingKeys.has(k)) {
+        mergedLogs.push({
+          id: `spanish_spk_${dt}`,
+          habitId: 'spanish_speaking',
+          date: dt,
+          count: 1,
+          source: 'spanish_app',
+          note: topic,
+          createdAt: nowIso,
+        });
+        existingKeys.add(k);
+        changed = true;
+      }
+    }
+
+    for (const [dt, scoreStr] of quizDates.entries()) {
+      const k = `spanish_quiz|${dt}`;
+      if (!existingKeys.has(k)) {
+        mergedLogs.push({
+          id: `spanish_quiz_${dt}`,
+          habitId: 'spanish_quiz',
+          date: dt,
+          count: 1,
+          source: 'spanish_app',
+          note: `クイズ ${scoreStr}`,
+          createdAt: nowIso,
+        });
+        existingKeys.add(k);
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      const next: HabitTrackerStore = {
+        ...store,
+        logs: mergedLogs,
+        lastSyncedAt: nowIso,
+      };
+      await saveHabitStore(next).catch(() => {});
+      return next;
+    }
+    return store;
+  } catch {
+    return store;
+  }
 }
 
 export async function saveHabitStore(store: HabitTrackerStore): Promise<void> {

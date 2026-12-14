@@ -184,27 +184,114 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 2. DAILY LOG CSV -> BOTH Thinking Map (Lifelog Inbox) AND Podcast Auto-Script (Sun-Sat window via Gemini) + Auto-complete weekly task
+    // 2. DAILY LOG CSV -> BOTH Thinking Map (Lifelog Inbox) AND Podcast Auto-Script (strict latest 7-day window via Gemini) + Auto-complete weekly task
     if (type === 'lifelog' || type === 'thought' || type === 'podcast' || type === '思考') {
-      const startIdx = /date|日時|title|タイトル|memo|メモ/i.test(lines[0] || '') ? 1 : 0;
-      const sevenDaysAgo = new Date(now.getTime() - 7 * 86400_000).toISOString().slice(0, 10);
+      // Proper RFC-4180 CSV parser so quoted multi-line memos stay attached to their row's date
+      const parseCsvRecords = (src: string): string[][] => {
+        const rows: string[][] = [];
+        let row: string[] = [];
+        let field = '';
+        let inQuotes = false;
+        const text = src.replace(/^\uFEFF/, '');
+        for (let i = 0; i < text.length; i++) {
+          const ch = text[i];
+          if (inQuotes) {
+            if (ch === '"') {
+              if (text[i + 1] === '"') {
+                field += '"';
+                i++;
+              } else {
+                inQuotes = false;
+              }
+            } else {
+              field += ch;
+            }
+          } else {
+            if (ch === '"') {
+              inQuotes = true;
+            } else if (ch === ',') {
+              row.push(field.trim());
+              field = '';
+            } else if (ch === '\r') {
+              if (text[i + 1] === '\n') i++;
+              row.push(field.trim());
+              if (row.some((c) => c.length > 0)) rows.push(row);
+              row = [];
+              field = '';
+            } else if (ch === '\n') {
+              row.push(field.trim());
+              if (row.some((c) => c.length > 0)) rows.push(row);
+              row = [];
+              field = '';
+            } else {
+              field += ch;
+            }
+          }
+        }
+        row.push(field.trim());
+        if (row.some((c) => c.length > 0)) rows.push(row);
+        return rows;
+      };
 
-      const recentEntries: string[] = [];
+      const extractIsoDate = (cell: string): string => {
+        const s = cell.trim();
+        let m = s.match(/(\d{4})[\/\-年](\d{1,2})[\/\-月](\d{1,2})/);
+        if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+        m = s.match(/^(\d{2})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+        if (m) return `20${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+        m = s.match(/^(\d{4})(\d{2})(\d{2})$/);
+        if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+        return '';
+      };
+
+      const records = parseCsvRecords(csvText);
+      const startIdx =
+        records[0] && /date|日時|日付|title|タイトル|memo|メモ|content|本文/i.test(records[0].join(' ')) ? 1 : 0;
+
+      // Strict JST 7-day window (inclusive of todayIso and 7 days prior)
+      const [ty, tm, td] = todayIso.split('-').map(Number);
+      const sevenDaysAgo = new Date(Date.UTC(ty, tm - 1, td - 7)).toISOString().slice(0, 10);
+
+      const datedEntries: { date: string; text: string }[] = [];
       const allEntries: string[] = [];
-      for (let i = startIdx; i < lines.length; i++) {
-        const cols = lines[i].split(',').map((c) => c.replace(/^"|"$/g, '').trim());
-        const mDate = (cols[0] || '').match(/(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
-        const entryDate = mDate ? `${mDate[1]}-${mDate[2].padStart(2, '0')}-${mDate[3].padStart(2, '0')}` : '';
-        const textBody = cols.length >= 2 ? cols.slice(1).join(' / ') : cols[0];
+
+      for (let i = startIdx; i < records.length; i++) {
+        const cols = records[i];
+        let entryDate = '';
+        let dateColIdx = -1;
+        for (let c = 0; c < cols.length; c++) {
+          const d = extractIsoDate(cols[c] || '');
+          if (d) {
+            entryDate = d;
+            dateColIdx = c;
+            break;
+          }
+        }
+        const bodyCols = cols.filter((_, idx) => idx !== dateColIdx && cols[idx].length > 0);
+        const textBody = (bodyCols.length > 0 ? bodyCols.join(' / ') : cols.join(' / ')).replace(/\s+/g, ' ').trim();
         if (!textBody) continue;
+
         const formatted = entryDate ? `[${entryDate}] ${textBody}` : textBody;
         allEntries.push(formatted);
-        if (!entryDate || entryDate >= sevenDaysAgo) {
-          recentEntries.push(formatted);
+        if (entryDate) {
+          datedEntries.push({ date: entryDate, text: formatted });
         }
       }
 
-      const weeklyMemo = (recentEntries.length > 0 ? recentEntries : allEntries.slice(-15)).join('\n');
+      // Strictly filter dated entries to the latest 7 days; if none in last 7 days, take the latest 7 dated entries
+      let selected: string[] = datedEntries
+        .filter((e) => e.date >= sevenDaysAgo && e.date <= todayIso)
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .map((e) => e.text);
+
+      if (selected.length === 0 && datedEntries.length > 0) {
+        selected = [...datedEntries]
+          .sort((a, b) => a.date.localeCompare(b.date))
+          .slice(-10)
+          .map((e) => e.text);
+      }
+
+      const weeklyMemo = (selected.length > 0 ? selected : allEntries.slice(-10)).join('\n');
 
       // 2a. Auto-generate Mi Vecino Salaryman Spanish Podcast script via Gemini (exact skill spec)!
       const generated = await generatePodcastFromMemo(weeklyMemo);
@@ -226,7 +313,7 @@ export async function POST(req: NextRequest) {
         status: generated ? 'SCRIPTING' : 'NOT_STARTED',
         theme: generated?.theme || '',
         reflection: '',
-        sourceMemo: weeklyMemo.slice(0, 3000),
+        sourceMemo: weeklyMemo.slice(-3000),
         script: generated?.script || '',
         recordingGuide: generated?.recordingGuide || '',
         ytViews: 0,
