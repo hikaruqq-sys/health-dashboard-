@@ -359,10 +359,35 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, type: 'ir', addedCount: added.length, items: irTasks });
     }
 
-    // Purchase email (supports multi-item Amazon orders!)
-    const purchasesFound = parseShoppingEmailItems(subject, from, text)
+    // Purchase email (supports multi-item Amazon orders + manual "Life Hub" label fallback!)
+    let purchasesFound = parseShoppingEmailItems(subject, from, text)
       .map((p) => ({ ...p, itemName: cleanPurchaseTitle(p.itemName) }))
       .filter((p) => p.itemName.length >= 2);
+
+    if (purchasesFound.length === 0 && (body.manualLabel === true || mode === 'purchase')) {
+      const fallbackTitle = cleanPurchaseTitle(
+        subject
+          .replace(/^(Re:|Fwd:|【[^】]+】|\[[^\]]+\])\s*/gi, '')
+          .trim() || text.split('\n').map((l) => l.trim()).find((l) => l.length >= 4) || 'メール購入品'
+      );
+      const amtMatch = text.match(/(?:合計|請求額|お支払い|小計|金額)[^\d¥￥]{0,12}[¥￥]?\s*([0-9,]{2,})/) || text.match(/[¥￥]\s*([0-9,]{2,})/);
+      const fallbackAmount = amtMatch ? Number(amtMatch[1].replace(/,/g, '')) || 0 : 0;
+      const storeFrom = from.replace(/<[^>]+>/g, '').replace(/["']/g, '').trim() || 'Gmail';
+      const todayJst = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+      purchasesFound = [
+        {
+          id: `mail_buy_${Date.now()}_0`,
+          date: todayJst,
+          store: storeFrom.slice(0, 40),
+          itemName: fallbackTitle,
+          amount: fallbackAmount,
+          isBook: /本|書籍|Kindle|単行本|文庫|新書|コミック|漫画|Book/i.test(`${subject} ${text.slice(0, 400)}`),
+          syncedToLifelog: false,
+          capturedAt: new Date().toISOString(),
+        },
+      ];
+    }
+
     if (purchasesFound.length === 0) {
       return NextResponse.json({ ok: false, error: '購入明細を抽出できませんでした' }, { status: 400 });
     }

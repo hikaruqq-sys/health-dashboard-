@@ -77,40 +77,38 @@ const TELEMETRY_KEY = 'agy_page_telemetry_v1';
 const CALENDAR_KV_KEY = 'agy_hub_calendar_v1';
 const GAS_SCRIPT_SNIPPET = `function syncGmailToLifeHub() {
   const API = "https://health-dashboard-dusky-xi.vercel.app/api/gmail/ingest?key=0a0b42d75ffabbd9acd1e5fa2fe80df0";
-  const LABEL_NAME = "LifeHub同期済";
-  const label = GmailApp.getUserLabelByName(LABEL_NAME) || GmailApp.createLabel(LABEL_NAME);
+  const DONE_LABEL_NAME = "LifeHub同期済";
+  const doneLabel = GmailApp.getUserLabelByName(DONE_LABEL_NAME) || GmailApp.createLabel(DONE_LABEL_NAME);
 
-  const queries = [
-    // ① 楽天証券 決算発表予定日メール
-    {
-      q: 'from:service@rakuten-sec.co.jp subject:"決算発表予定日" newer_than:14d -label:' + LABEL_NAME,
-      mode: "ir"
-    },
-    // ② ネット購入メール全般（Amazon / メルカリ / 楽天 / Yahoo / ZOZOTOWN / ヨドバシ / ユニクロ / 無印 / Apple / iHerb / JAL / 汎用EC）
-    {
-      q: '(from:amazon.co.jp OR from:mercari OR from:rakuten.co.jp OR from:yahoo.co.jp OR from:zozo.jp OR from:yodobashi.com OR from:biccamera.com OR from:uniqlo.com OR from:muji.com OR from:apple.com OR from:nike.com OR from:iherb.com OR from:jal.co.jp OR subject:("ご注文ありがとう" OR "ご注文確認" OR "ご注文の確認" OR "注文内容ご確認" OR "ご購入ありがとう" OR "購入が完了" OR "お買い上げありがとう" OR "領収書" OR "Order Confirmation" OR "Thank you for your order")) -category:promotions -subject:(メルマガ OR ニュースレター OR クーポン OR ポイント失効 OR 発送のお知らせ) newer_than:7d -label:' + LABEL_NAME,
-      mode: "purchase"
-    }
-  ];
-
-  queries.forEach(({ q, mode }) => {
-    GmailApp.search(q, 0, 20).forEach(thread => {
-      const msg = thread.getMessages().pop();
-      const res = UrlFetchApp.fetch(API, {
-        method: "post",
-        contentType: "application/json",
-        muteHttpExceptions: true,
-        payload: JSON.stringify({
-          mode,
-          subject: msg.getSubject(),
-          from: msg.getFrom(),
-          body: msg.getPlainBody()
-        })
-      });
-      if (res.getResponseCode() >= 200 && res.getResponseCode() < 300) {
-        thread.addLabel(label);
-      }
+  const sendThread = (thread, mode, isManualLabel) => {
+    const hasDone = thread.getLabels().some(l => l.getName() === DONE_LABEL_NAME);
+    if (hasDone) return;
+    const msg = thread.getMessages().pop();
+    const res = UrlFetchApp.fetch(API, {
+      method: "post",
+      contentType: "application/json",
+      muteHttpExceptions: true,
+      payload: JSON.stringify({
+        mode,
+        manualLabel: Boolean(isManualLabel),
+        subject: msg.getSubject(),
+        from: msg.getFrom(),
+        body: msg.getPlainBody()
+      })
     });
+    if (res.getResponseCode() >= 200 && res.getResponseCode() < 300) {
+      thread.addLabel(doneLabel);
+    }
+  };
+
+  // ① 楽天証券 決算発表予定日メール（自動）
+  GmailApp.search('from:service@rakuten-sec.co.jp subject:"決算発表予定日" newer_than:14d -label:"' + DONE_LABEL_NAME + '"', 0, 20)
+    .forEach(thread => sendThread(thread, "ir", false));
+
+  // ② Gmailで手動で「Life Hub」ラベルを付けたメール（持ち物・本・購入メール全般）
+  const manualLabels = GmailApp.getUserLabels().filter(l => /^life\s*hub$/i.test(l.getName().trim()));
+  manualLabels.forEach(srcLabel => {
+    srcLabel.getThreads(0, 30).forEach(thread => sendThread(thread, "purchase", true));
   });
 }`;
 
