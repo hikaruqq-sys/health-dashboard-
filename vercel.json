@@ -15,6 +15,10 @@
     {
       "path": "/api/line/match-notify",
       "schedule": "0 8 * * *"
+    },
+    {
+      "path": "/api/line/doc-recommend",
+      "schedule": "0 1 * * 6"
     }
   ]
 }

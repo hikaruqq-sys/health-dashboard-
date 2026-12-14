@@ -40,7 +40,8 @@ export async function middleware(req: NextRequest) {
     pathname === "/api/line/notify-tasks" ||
     pathname === "/api/line/podcast-remind" ||
     pathname === "/api/line/habit-report" ||
-    pathname === "/api/line/match-notify"
+    pathname === "/api/line/match-notify" ||
+    pathname === "/api/line/doc-recommend"
   ) {
     const cronSecret = process.env.CRON_SECRET;
     const authHeader = req.headers.get("authorization");
