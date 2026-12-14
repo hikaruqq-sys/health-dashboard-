@@ -3,6 +3,7 @@ import { supabase } from '@/lib/supabase';
 import { getJstTodayIso, pushLine } from '@/lib/line';
 
 const PODCAST_KV_KEY = 'agy_podcast_ops_v2';
+const PODCAST_RSS_KV_KEY = 'agy_podcast_rss_items_v1';
 
 export async function POST(req: NextRequest) {
   try {
@@ -72,6 +73,36 @@ export async function POST(req: NextRequest) {
       data: next,
       updated_at: new Date().toISOString(),
     });
+
+    // Also persist into dedicated RSS catalog so UI edits to agy_podcast_ops_v2 never strip audioUrl
+    if (audioUrl) {
+      const { data: rssRes } = await supabase
+        .from('lifeplan_kv')
+        .select('data')
+        .eq('key', PODCAST_RSS_KV_KEY)
+        .maybeSingle();
+      const rssList = Array.isArray(rssRes?.data) ? (rssRes.data as Record<string, unknown>[]) : [];
+      const guid = episodeId || `ep_pub_${publishDate}`;
+      const matchedEp = next.find((e) => (episodeId && String(e.id || '') === episodeId) || String(e.title || '') === updatedTitle);
+      const rssEntry = {
+        id: guid,
+        guid,
+        title: updatedTitle || title || `Episode ${publishDate}`,
+        description: String(matchedEp?.description || body.description || ''),
+        publishDate,
+        pubDate: new Date().toUTCString(),
+        ytVideoId: ytVideoId || (matchedEp?.ytVideoId ? String(matchedEp.ytVideoId) : undefined),
+        audioUrl,
+        audioBytes,
+        audioDurationSec,
+      };
+      const filtered = rssList.filter((r) => String(r.guid || r.id || '') !== guid);
+      await supabase.from('lifeplan_kv').upsert({
+        key: PODCAST_RSS_KV_KEY,
+        data: [rssEntry, ...filtered],
+        updated_at: new Date().toISOString(),
+      });
+    }
 
     // Notify LINE (rio) on publish!
     const lineUserId = process.env.LINE_USER_ID;
