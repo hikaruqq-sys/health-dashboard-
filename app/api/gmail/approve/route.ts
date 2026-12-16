@@ -45,6 +45,8 @@ export async function POST(req: NextRequest) {
     const date = String(body.date || new Date().toISOString().slice(0, 10));
     const store = String(body.store || 'ネット購入');
     const amount = Number(body.amount || 0);
+    const note = body.note ? String(body.note).slice(0, 500) : undefined;
+    const axisDomain = body.axisDomain ? String(body.axisDomain) : undefined;
 
     if (!title) {
       return NextResponse.json({ ok: false, error: 'title required' }, { status: 400 });
@@ -67,6 +69,8 @@ export async function POST(req: NextRequest) {
       title: title.slice(0, 100),
       amount,
       assetType,
+      ...(note ? { note } : {}),
+      ...(axisDomain ? { axisDomain } : {}),
       createdAt: new Date().toISOString(),
     };
 
