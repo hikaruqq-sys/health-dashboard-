@@ -105,10 +105,14 @@ const GAS_SCRIPT_SNIPPET = `function syncGmailToLifeHub() {
   GmailApp.search('from:service@rakuten-sec.co.jp subject:"決算発表予定日" newer_than:14d -label:"' + DONE_LABEL_NAME + '"', 0, 20)
     .forEach(thread => sendThread(thread, "ir", false));
 
-  // ② Gmailで手動で「Life Hub」ラベルを付けたメール（持ち物・本・購入メール全般）
-  const manualLabels = GmailApp.getUserLabels().filter(l => /^life\s*hub$/i.test(l.getName().trim()));
+  // ② Gmailで「Life Hub」を含むラベルを付けた未同期メール（持ち物・本・購入メール全般）
+  const manualLabels = GmailApp.getUserLabels().filter(l => /life[\s　_-]*hub/i.test(l.getName()) && l.getName() !== DONE_LABEL_NAME);
+  Logger.log("対象ラベル: " + manualLabels.map(l => l.getName()).join(", "));
   manualLabels.forEach(srcLabel => {
-    srcLabel.getThreads(0, 30).forEach(thread => sendThread(thread, "purchase", true));
+    const q = 'label:"' + srcLabel.getName() + '" -label:"' + DONE_LABEL_NAME + '"';
+    const threads = GmailApp.search(q, 0, 30);
+    Logger.log("検索 [" + q + "] -> " + threads.length + "件");
+    threads.forEach(thread => sendThread(thread, "purchase", true));
   });
 }`;
 
