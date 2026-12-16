@@ -80,9 +80,11 @@ const GAS_SCRIPT_SNIPPET = `function syncGmailToLifeHub() {
   const DONE_LABEL_NAME = "LifeHub同期済";
   const doneLabel = GmailApp.getUserLabelByName(DONE_LABEL_NAME) || GmailApp.createLabel(DONE_LABEL_NAME);
 
-  const sendThread = (thread, mode, isManualLabel) => {
-    const hasDone = thread.getLabels().some(l => l.getName() === DONE_LABEL_NAME);
-    if (hasDone) return;
+  const sendThread = (thread, mode, srcLabel) => {
+    if (!srcLabel) {
+      const hasDone = thread.getLabels().some(l => l.getName() === DONE_LABEL_NAME);
+      if (hasDone) return;
+    }
     const msg = thread.getMessages().pop();
     const res = UrlFetchApp.fetch(API, {
       method: "post",
@@ -90,29 +92,31 @@ const GAS_SCRIPT_SNIPPET = `function syncGmailToLifeHub() {
       muteHttpExceptions: true,
       payload: JSON.stringify({
         mode,
-        manualLabel: Boolean(isManualLabel),
+        manualLabel: Boolean(srcLabel),
         subject: msg.getSubject(),
         from: msg.getFrom(),
         body: msg.getPlainBody()
       })
     });
     if (res.getResponseCode() >= 200 && res.getResponseCode() < 300) {
+      if (srcLabel) thread.removeLabel(srcLabel);
       thread.addLabel(doneLabel);
+    } else {
+      Logger.log("Error " + res.getResponseCode() + ": " + res.getContentText());
     }
   };
 
   // ① 楽天証券 決算発表予定日メール（自動）
   GmailApp.search('from:service@rakuten-sec.co.jp subject:"決算発表予定日" newer_than:14d -label:"' + DONE_LABEL_NAME + '"', 0, 20)
-    .forEach(thread => sendThread(thread, "ir", false));
+    .forEach(thread => sendThread(thread, "ir", null));
 
-  // ② Gmailで「Life Hub」を含むラベルを付けた未同期メール（持ち物・本・購入メール全般）
+  // ② Gmailで「Life Hub」ラベルが付いているメールは全て送信し、完了後に「Life Hub」を外す
   const manualLabels = GmailApp.getUserLabels().filter(l => /life[\s　_-]*hub/i.test(l.getName()) && l.getName() !== DONE_LABEL_NAME);
   Logger.log("対象ラベル: " + manualLabels.map(l => l.getName()).join(", "));
   manualLabels.forEach(srcLabel => {
-    const q = 'label:"' + srcLabel.getName() + '" -label:"' + DONE_LABEL_NAME + '"';
-    const threads = GmailApp.search(q, 0, 30);
-    Logger.log("検索 [" + q + "] -> " + threads.length + "件");
-    threads.forEach(thread => sendThread(thread, "purchase", true));
+    const threads = srcLabel.getThreads(0, 30);
+    Logger.log("ラベル [" + srcLabel.getName() + "] -> " + threads.length + "件");
+    threads.forEach(thread => sendThread(thread, "purchase", srcLabel));
   });
 }`;
 
