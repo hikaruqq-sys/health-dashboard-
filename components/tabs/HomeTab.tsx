@@ -759,6 +759,9 @@ export default function HomeTab({
             <button type="button" onClick={() => setShowIphoneModal(true)} className="px-2.5 py-1 rounded border font-black text-[11px]" style={{ background: 'rgba(106,174,192,0.16)', borderColor: 'var(--zelda-cyan)', color: 'var(--zelda-cyan)' }}>
               📱 iPhone連携 {capturedBooks.length > 0 ? `(📚${capturedBooks.length})` : ''}
             </button>
+            <a href="/login?setup=1" className="px-2.5 py-1 rounded border font-black text-[11px] hover:opacity-80" style={{ background: 'rgba(74,222,128,0.12)', borderColor: '#4ade80', color: '#4ade80' }}>
+              🔐 パスキー登録
+            </a>
             {metrics.length > 0 && metrics[metrics.length - 1].weight != null && (
               <span className="text-[11px] font-bold" style={{ color: 'var(--text-muted)' }}>⚖️{metrics[metrics.length - 1].weight?.toFixed(1)}kg</span>
             )}

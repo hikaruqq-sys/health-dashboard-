@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifyAuthenticationResponse } from '@simplewebauthn/server';
 import type { AuthenticationResponseJSON, AuthenticatorTransport } from '@simplewebauthn/server';
 import {
-  CHALLENGE_COOKIE_NAME,
+  AUTH_CHALLENGE_COOKIE_NAME,
   createSignedToken,
   SESSION_COOKIE_NAME,
   SESSION_TTL_SEC,
@@ -11,29 +11,43 @@ import {
 import { getRpConfig, loadPasskeys, PASSKEY_USER_NAME, savePasskeys } from '@/lib/passkey-store';
 
 export async function POST(req: NextRequest) {
-  const chData = await verifySignedToken<{
-    challenge: string;
-    expectedUserVerification?: 'preferred' | 'required';
-    rpId?: string;
-  }>(req.cookies.get(CHALLENGE_COOKIE_NAME)?.value);
-
-  if (!chData?.challenge) {
-    return NextResponse.json({ ok: false, error: '認証セッションの有効期限が切れました' }, { status: 400 });
-  }
-
   try {
-    const body = (await req.json()) as AuthenticationResponseJSON;
+    const rawBody = (await req.json()) as {
+      credential?: AuthenticationResponseJSON;
+      challengeToken?: string;
+    } & Partial<AuthenticationResponseJSON>;
+
+    const credResponse = (rawBody.credential || rawBody) as AuthenticationResponseJSON;
+    const tokenCandidate = rawBody.challengeToken || req.cookies.get(AUTH_CHALLENGE_COOKIE_NAME)?.value;
+    const chData = await verifySignedToken<{
+      challenge: string;
+      expectedUserVerification?: 'preferred' | 'required';
+      rpId?: string;
+    }>(tokenCandidate);
+
+    if (!chData?.challenge) {
+      return NextResponse.json({ ok: false, error: '認証セッションの有効期限が切れました。もう一度お試しください。' }, { status: 400 });
+    }
+
     const creds = await loadPasskeys();
-    const matched = creds.find((c) => c.id === body.id);
+    const matched = creds.find((c) => c.id === credResponse.id);
 
     if (!matched) {
-      // Explicit HTTP 404 so client can invoke PublicKeyCredential.signalUnknownCredential
-      return NextResponse.json({ ok: false, error: 'このパスキーは登録されていません' }, { status: 404 });
+      return NextResponse.json({ ok: false, error: 'このパスキーは未登録です。先にパスワードでログインして登録してください。' }, { status: 404 });
     }
+
+    const normalizedResponse: AuthenticationResponseJSON = {
+      id: credResponse.id,
+      rawId: credResponse.rawId || credResponse.id,
+      type: 'public-key',
+      response: credResponse.response,
+      clientExtensionResults: credResponse.clientExtensionResults || {},
+      ...(credResponse.authenticatorAttachment ? { authenticatorAttachment: credResponse.authenticatorAttachment } : {}),
+    };
 
     const { rpId, origin } = getRpConfig(req);
     const verification = await verifyAuthenticationResponse({
-      response: body,
+      response: normalizedResponse,
       expectedChallenge: chData.challenge,
       expectedOrigin: origin,
       expectedRPID: chData.rpId || rpId,
@@ -47,7 +61,7 @@ export async function POST(req: NextRequest) {
     });
 
     if (!verification.verified) {
-      return NextResponse.json({ ok: false, error: 'パスキー認証に失敗しました' }, { status: 401 });
+      return NextResponse.json({ ok: false, error: 'パスキーの検証に失敗しました' }, { status: 401 });
     }
 
     const updated = creds.map((c) =>
@@ -62,7 +76,7 @@ export async function POST(req: NextRequest) {
       SESSION_TTL_SEC
     );
     const res = NextResponse.json({ ok: true });
-    res.cookies.delete(CHALLENGE_COOKIE_NAME);
+    res.cookies.delete(AUTH_CHALLENGE_COOKIE_NAME);
     res.cookies.set(SESSION_COOKIE_NAME, sessionToken, {
       httpOnly: true,
       sameSite: 'lax',
@@ -72,6 +86,6 @@ export async function POST(req: NextRequest) {
     });
     return res;
   } catch (e) {
-    return NextResponse.json({ ok: false, error: String(e) }, { status: 400 });
+    return NextResponse.json({ ok: false, error: `認証エラー: ${e instanceof Error ? e.message : String(e)}` }, { status: 400 });
   }
 }

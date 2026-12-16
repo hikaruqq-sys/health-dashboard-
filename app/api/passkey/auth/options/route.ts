@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { generateAuthenticationOptions } from '@simplewebauthn/server';
 import {
-  CHALLENGE_COOKIE_NAME,
+  AUTH_CHALLENGE_COOKIE_NAME,
   CHALLENGE_TTL_SEC,
   createSignedToken,
 } from '@/lib/passkey-session';
@@ -15,12 +15,12 @@ export async function POST(req: NextRequest) {
     userVerification: 'preferred',
   });
 
-  const chToken = await createSignedToken(
-    { challenge: options.challenge, expectedUserVerification: 'preferred', rpId },
+  const challengeToken = await createSignedToken(
+    { challenge: options.challenge, expectedUserVerification: 'preferred', rpId, kind: 'auth' },
     CHALLENGE_TTL_SEC
   );
-  const res = NextResponse.json(options);
-  res.cookies.set(CHALLENGE_COOKIE_NAME, chToken, {
+  const res = NextResponse.json({ options, challengeToken });
+  res.cookies.set(AUTH_CHALLENGE_COOKIE_NAME, challengeToken, {
     httpOnly: true,
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
