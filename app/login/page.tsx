@@ -278,22 +278,29 @@ function LoginContent() {
       }
 
       let cred: PublicKeyCredential | null = null;
+      const getCtrl = new AbortController();
+      const getTimer = setTimeout(() => getCtrl.abort(), 20000);
       try {
         cred = (await navigator.credentials.get({
           publicKey: prepared.publicKey,
-          signal: ctrl.signal,
+          signal: getCtrl.signal,
         })) as PublicKeyCredential | null;
       } catch (err) {
+        clearTimeout(getTimer);
         const name = (err as { name?: string })?.name;
         void prepareAuthOptions();
+        if (name === 'AbortError') {
+          setErrorMsg('認証がタイムアウトしました。IDE内ブラウザではなく、MacのSafari/ChromeまたはiPhone Safariで開いてお試しください。');
+          return;
+        }
         if (name === 'NotAllowedError') {
           setErrorMsg('パスキー認証がキャンセルされたか、この端末にパスキーが見つかりませんでした。未登録の場合は下のパスワードでログインしてください。');
           return;
         }
-        if (name === 'AbortError') return;
         setErrorMsg(`パスキー認証エラー: ${err instanceof Error ? err.message : String(err)}`);
         return;
       }
+      clearTimeout(getTimer);
 
       if (!cred) return;
       const encoded = serializeCredentialSafe(cred);
@@ -393,19 +400,27 @@ function LoginContent() {
       }
 
       let cred: PublicKeyCredential | null = null;
+      const createCtrl = new AbortController();
+      const createTimer = setTimeout(() => createCtrl.abort(), 20000);
       try {
         cred = (await navigator.credentials.create({
           publicKey: prepared.publicKey,
+          signal: createCtrl.signal,
         })) as PublicKeyCredential | null;
       } catch (err) {
+        clearTimeout(createTimer);
         const name = (err as { name?: string })?.name;
         void prepareRegistrationOptions();
         if (name === 'InvalidStateError') {
           setStatusMsg('ℹ️ この端末・アカウントのパスキーはすでに登録済みです！そのままお使いいただけます。');
           return;
         }
+        if (name === 'AbortError') {
+          setErrorMsg('この画面（アプリ内ブラウザ等）では Face ID / Touch ID ダイアログを起動できませんでした。Macの Safari / Chrome または iPhone Safari でこのURLを開いて登録してください。');
+          return;
+        }
         if (name === 'NotAllowedError') {
-          setErrorMsg('Face ID / Touch ID の認証がキャンセルまたはタイムアウトしました。もう一度ボタンを押して許可してください。（※LINEアプリ内ブラウザではなく Safari / Chrome で開いてください）');
+          setErrorMsg('Face ID / Touch ID の認証がキャンセルまたはタイムアウトしました。もう一度ボタンを押して許可してください。（※Safari / Chrome で開いてください）');
           return;
         }
         if (name === 'SecurityError') {
@@ -415,6 +430,7 @@ function LoginContent() {
         setErrorMsg(`パスキー作成エラー (${name || 'Error'}): ${err instanceof Error ? err.message : String(err)}`);
         return;
       }
+      clearTimeout(createTimer);
 
       if (!cred) {
         void prepareRegistrationOptions();
