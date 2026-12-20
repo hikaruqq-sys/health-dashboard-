@@ -159,10 +159,12 @@ export async function POST(req: NextRequest) {
         const nums = cols.slice(1).map((v) => Number(v.replace(/[^\d.]/g, '')) || 0);
         byDate.set(iso, {
           date: iso,
-          calories: nums[0] || 0,
-          protein: nums[1] || 0,
-          fat: nums[2] || 0,
-          carbs: nums[3] || 0,
+          totalCalories: nums[0] || 0,
+          totalProtein: nums[1] || 0,
+          totalFat: nums[2] || 0,
+          totalCarbs: nums[3] || 0,
+          totalFiber: 0,
+          totalSodium: 0,
           meals: [],
         });
         added++;

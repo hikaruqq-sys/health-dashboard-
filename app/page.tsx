@@ -18,6 +18,7 @@ import ValueInventoryTab from '@/components/tabs/ValueInventoryTab';
 import LifelogCloudTab from '@/components/tabs/LifelogCloudTab';
 import { useTheme } from '@/components/ThemeProvider';
 import { BodyMetric, DailyNutrition, MealEntry } from '@/types';
+import { normalizeDailyNutritionList } from '@/lib/meals';
 import { supabase } from '@/lib/supabase';
 
 const PERIOD_OPTIONS = [
@@ -79,7 +80,7 @@ export default function Dashboard() {
     try {
       const stored = localStorage.getItem('meal_nutrition');
       if (stored) {
-        const parsed: DailyNutrition[] = JSON.parse(stored);
+        const parsed = normalizeDailyNutritionList(JSON.parse(stored));
         if (parsed.length > 0) {
           setNutrition(parsed);
           setIsMealMock(false);
@@ -96,18 +97,19 @@ export default function Dashboard() {
       const res = await fetch('/api/meals/sync');
       if (res.ok) {
         const json = await res.json();
-        if (Array.isArray(json.daily) && json.daily.length > 0) {
-          setNutrition(json.daily);
+        const synced = normalizeDailyNutritionList(json.daily);
+        if (synced.length > 0) {
+          setNutrition(synced);
           setIsMealMock(false);
           setSelectedDay((prev) => {
             if (prev) {
-              const updated = json.daily.find((d: DailyNutrition) => d.date === prev.date);
+              const updated = synced.find((d) => d.date === prev.date);
               if (updated) return updated;
             }
-            return json.daily[json.daily.length - 1];
+            return synced[synced.length - 1];
           });
           try {
-            localStorage.setItem('meal_nutrition', JSON.stringify(json.daily));
+            localStorage.setItem('meal_nutrition', JSON.stringify(synced));
           } catch {
             // ignore
           }

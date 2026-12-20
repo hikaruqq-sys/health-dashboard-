@@ -108,16 +108,18 @@ export async function GET(req: NextRequest) {
 
     // 3. Meals summary (this week logged days, avg kcal, avg protein)
     const mealsArr = Array.isArray(mealsRes.data?.data) ? (mealsRes.data.data as Row[]) : [];
+    const getKcal = (m: Row) => Number(m.totalCalories ?? m.calories ?? 0) || 0;
+    const getProt = (m: Row) => Number(m.totalProtein ?? m.protein ?? 0) || 0;
     const weekMeals = mealsArr.filter((m) => {
       const dt = String(m.date || '').slice(0, 10);
-      return dt >= weekStart && dt <= weekEnd && (Number(m.calories || 0) > 0 || Number(m.protein || 0) > 0);
+      return dt >= weekStart && dt <= weekEnd && (getKcal(m) > 0 || getProt(m) > 0);
     });
-    const kcalDays = weekMeals.filter((m) => Number(m.calories || 0) > 0);
+    const kcalDays = weekMeals.filter((m) => getKcal(m) > 0);
     const avgKcal =
-      kcalDays.length > 0 ? Math.round(kcalDays.reduce((s, m) => s + Number(m.calories || 0), 0) / kcalDays.length) : null;
-    const protDays = weekMeals.filter((m) => Number(m.protein || 0) > 0);
+      kcalDays.length > 0 ? Math.round(kcalDays.reduce((s, m) => s + getKcal(m), 0) / kcalDays.length) : null;
+    const protDays = weekMeals.filter((m) => getProt(m) > 0);
     const avgProt =
-      protDays.length > 0 ? Math.round(protDays.reduce((s, m) => s + Number(m.protein || 0), 0) / protDays.length) : null;
+      protDays.length > 0 ? Math.round(protDays.reduce((s, m) => s + getProt(m), 0) / protDays.length) : null;
     const mealsSummary =
       weekMeals.length > 0
         ? `記録 ${weekMeals.length}日` +

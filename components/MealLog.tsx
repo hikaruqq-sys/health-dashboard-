@@ -13,9 +13,14 @@ const MEAL_COLORS: Record<MealEntry['mealType'], { bg: string; text: string }> =
 };
 
 export default function MealLog({ day }: { day: DailyNutrition }) {
+  const meals = Array.isArray(day.meals) ? day.meals : [];
   const grouped = (['breakfast', 'lunch', 'dinner', 'snack'] as MealEntry['mealType'][])
-    .map((type) => ({ type, items: day.meals.filter((m) => m.mealType === type) }))
+    .map((type) => ({ type, items: meals.filter((m) => m.mealType === type) }))
     .filter((g) => g.items.length > 0);
+  const totalCalories = Number(day.totalCalories ?? 0) || 0;
+  const totalProtein = Number(day.totalProtein ?? 0) || 0;
+  const totalFat = Number(day.totalFat ?? 0) || 0;
+  const totalCarbs = Number(day.totalCarbs ?? 0) || 0;
 
   return (
     <div className="rounded-2xl border p-5 flex flex-col gap-4" style={{ background: 'var(--bg-card)', borderColor: 'var(--border)' }}>
@@ -54,10 +59,10 @@ export default function MealLog({ day }: { day: DailyNutrition }) {
         </div>
       ))}
       <div className="flex gap-4 text-xs pt-2 border-t" style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}>
-        <span>合計 <strong style={{ color: 'var(--text)' }}>{Math.round(day.totalCalories)} kcal</strong></span>
-        <span>P <strong className="text-emerald-500">{day.totalProtein.toFixed(1)}g</strong></span>
-        <span>F <strong className="text-rose-400">{day.totalFat.toFixed(1)}g</strong></span>
-        <span>C <strong className="text-amber-400">{day.totalCarbs.toFixed(1)}g</strong></span>
+        <span>合計 <strong style={{ color: 'var(--text)' }}>{Math.round(totalCalories)} kcal</strong></span>
+        <span>P <strong className="text-emerald-500">{totalProtein.toFixed(1)}g</strong></span>
+        <span>F <strong className="text-rose-400">{totalFat.toFixed(1)}g</strong></span>
+        <span>C <strong className="text-amber-400">{totalCarbs.toFixed(1)}g</strong></span>
       </div>
     </div>
   );

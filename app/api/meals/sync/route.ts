@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { parseCSV, groupByDay } from '@/lib/meals';
+import { parseCSV, groupByDay, normalizeDailyNutritionList } from '@/lib/meals';
 import { estimateNutrition } from '@/lib/anthropic';
 import { supabase } from '@/lib/supabase';
 import { saveWidgetData, WidgetPFC, loadWidgetData } from '@/lib/store';
@@ -25,7 +25,7 @@ export async function GET() {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  const daily: DailyNutrition[] = Array.isArray(data?.data) ? data.data : [];
+  const daily: DailyNutrition[] = normalizeDailyNutritionList(data?.data);
   return NextResponse.json({ daily, updatedAt: data?.updated_at ?? null });
 }
 
@@ -70,7 +70,7 @@ export async function POST(req: NextRequest) {
         .eq('key', 'health_meal_nutrition')
         .maybeSingle();
       if (data && Array.isArray(data.data)) {
-        existingDaily = data.data as DailyNutrition[];
+        existingDaily = normalizeDailyNutritionList(data.data);
       }
     }
 

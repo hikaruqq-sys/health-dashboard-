@@ -142,6 +142,42 @@ export function groupByDay(entries: MealEntry[]): DailyNutrition[] {
   return Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date));
 }
 
+function toFiniteNumber(v: unknown): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/**
+ * Normalize legacy/mixed DailyNutrition records (e.g. { calories, protein, fat, carbs }
+ * written by iPhone CSV upload) into canonical DailyNutrition shape.
+ */
+export function normalizeDailyNutrition(raw: unknown): DailyNutrition | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const date = typeof r.date === 'string' ? r.date.slice(0, 10) : '';
+  if (!date) return null;
+  return {
+    date,
+    totalCalories: toFiniteNumber(r.totalCalories ?? r.calories),
+    totalProtein: toFiniteNumber(r.totalProtein ?? r.protein),
+    totalFat: toFiniteNumber(r.totalFat ?? r.fat),
+    totalCarbs: toFiniteNumber(r.totalCarbs ?? r.carbs),
+    totalFiber: toFiniteNumber(r.totalFiber ?? r.fiber),
+    totalSodium: toFiniteNumber(r.totalSodium ?? r.sodium),
+    meals: Array.isArray(r.meals) ? (r.meals as MealEntry[]) : [],
+  };
+}
+
+export function normalizeDailyNutritionList(raw: unknown): DailyNutrition[] {
+  if (!Array.isArray(raw)) return [];
+  const out: DailyNutrition[] = [];
+  for (const item of raw) {
+    const n = normalizeDailyNutrition(item);
+    if (n) out.push(n);
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+
 export function getMockMeals(days = 14): MealEntry[] {
   const entries: MealEntry[] = [];
   const now = new Date();

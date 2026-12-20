@@ -774,7 +774,7 @@ export default function HomeTab({
               <span className="text-[11px] font-bold" style={{ color: 'var(--text-muted)' }}>⚖️{metrics[metrics.length - 1].weight?.toFixed(1)}kg</span>
             )}
             {nutrition.length > 0 && (
-              <span className="text-[11px] font-bold" style={{ color: 'var(--text-muted)' }}>🍽️{Math.round(nutrition[nutrition.length - 1].totalCalories)}kcal</span>
+              <span className="text-[11px] font-bold" style={{ color: 'var(--text-muted)' }}>🍽️{Math.round(Number(nutrition[nutrition.length - 1].totalCalories ?? 0) || 0)}kcal</span>
             )}
           </div>
         </div>
