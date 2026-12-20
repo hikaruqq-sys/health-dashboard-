@@ -436,19 +436,16 @@ export default function HabitsPage() {
             </div>
             <ol className="list-decimal space-y-1.5 pl-4 text-[#d5e3ef]">
               <li>
-                iPhone の「ショートカット」アプリ →「オートメーション」→「＋」→「時刻」で <strong>毎日 22:30（すぐに実行）</strong> を作成。
+                iPhone の「ショートカット」アプリ →「オートメーション」→「＋」→ <strong>「ワークアウト」</strong> を選択（<strong>追加アプリ不要・アクション1個だけ</strong>）。
               </li>
               <li>
-                アクション1: <strong>「ヘルスケアサンプルを検索」</strong> → 種類：<strong>ワークアウト</strong> / フィルタ：開始日が「過去7日間」。
+                <strong>ランニング用</strong>: 種類＝<strong>屋外ランニング / 屋内ランニング</strong> → <strong>「終了」</strong> → <strong>「すぐに実行」</strong>。アクションは <strong>「URLの内容を取得」</strong>（方法: <code className="text-[#38bdf8]">POST</code> / URL: 上記URL / 要求本文: <code className="text-[#d9a84e]">JSON</code> / フィールド: <code className="text-[#d9a84e]">habitId</code> = <code className="text-[#d9a84e]">run</code>）。
               </li>
               <li>
-                アクション2: <strong>「各項目を繰り返す」</strong> の中で「テキスト」を追加：
-                <code className="ml-1 rounded bg-black/40 px-1.5 py-0.5 text-[#d9a84e]">
-                  [繰り返し項目(タイプ)],[繰り返し項目(開始日:YYYY-MM-DD)],[繰り返し項目(距離)]
-                </code>
+                <strong>ストレッチ用</strong>: 種類＝<strong>柔軟（ストレッチ）</strong> → <strong>「終了」</strong> → <strong>「すぐに実行」</strong>。同じく <strong>「URLの内容を取得」</strong> で <code className="text-[#d9a84e]">habitId</code> = <code className="text-[#d9a84e]">stretch</code> を送信。
               </li>
               <li>
-                アクション3: 繰り返しの外で <strong>「テキストを結合（改行）」</strong> → <strong>「URLの内容を取得」</strong>（方法: <code className="text-[#38bdf8]">POST</code> / 要求本文: ファイル → 結合されたテキスト / URL: 上記URL）。
+                ※ 過去7日分をまとめて一括同期したい場合のみ、App Store の無料アプリ <strong>「Actions」</strong> を入れると「ワークアウトを検索」アクションが使えます。
               </li>
             </ol>
             {data?.store.lastHealthkitSyncAt ? (
