@@ -7,6 +7,8 @@ export interface BodyMetric {
   bodyAge?: number;
 }
 
+export type MealCategory = 'meat' | 'fried' | 'fish' | 'carb' | 'healthy' | 'snack';
+
 export interface MealEntry {
   date: string;       // YYYY-MM-DD
   mealType: 'breakfast' | 'lunch' | 'dinner' | 'snack';
@@ -17,6 +19,7 @@ export interface MealEntry {
   carbs: number;      // g
   fiber?: number;     // g
   sodium?: number;    // mg
+  category?: MealCategory;
 }
 
 export interface DailyNutrition {

@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
 import { generatePodcastFromMemo } from '@/lib/podcast-generator';
 import { pushLine } from '@/lib/line';
+import { parseCSV, groupByDay, normalizeDailyNutritionList } from '@/lib/meals';
+import { estimateNutrition } from '@/lib/anthropic';
+import { isSkippableFoodName } from '@/lib/meal-categories';
+import type { DailyNutrition, MealEntry } from '@/types';
 
 export const maxDuration = 60;
 
@@ -144,33 +148,87 @@ export async function POST(req: NextRequest) {
     // 1. MEALS CSV -> Health (nutrition) + Auto-complete monthly meals task
     if (type === 'meals' || type === 'meal' || type === '食事') {
       const { data } = await supabase.from('lifeplan_kv').select('data').eq('key', MEALS_KV_KEY).maybeSingle();
-      const existing = Array.isArray(data?.data) ? (data.data as Record<string, unknown>[]) : [];
-      const byDate = new Map<string, Record<string, unknown>>();
-      for (const r of existing) {
-        if (r.date) byDate.set(String(r.date), r);
-      }
+      const existing = normalizeDailyNutritionList(data?.data);
+      const byDate = new Map<string, DailyNutrition>(existing.map((r) => [r.date, r]));
 
+      // Check if this is a food-name CSV (e.g. Streaks export: "2026/02/01 18:33,夜ご飯,ハンバーグ定食")
+      const parsedFoodEntries = parseCSV(csvText).filter((e) => !isSkippableFoodName(e.foodName));
       let added = 0;
-      for (const line of lines) {
-        const cols = line.split(',').map((c) => c.replace(/^"|"$/g, '').trim());
-        const mDate = (cols[0] || '').match(/(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
-        if (!mDate) continue;
-        const iso = `${mDate[1]}-${mDate[2].padStart(2, '0')}-${mDate[3].padStart(2, '0')}`;
-        const nums = cols.slice(1).map((v) => Number(v.replace(/[^\d.]/g, '')) || 0);
-        byDate.set(iso, {
-          date: iso,
-          totalCalories: nums[0] || 0,
-          totalProtein: nums[1] || 0,
-          totalFat: nums[2] || 0,
-          totalCarbs: nums[3] || 0,
-          totalFiber: 0,
-          totalSodium: 0,
-          meals: [],
-        });
-        added++;
+
+      if (parsedFoodEntries.length > 0) {
+        const dateGroups = new Map<string, MealEntry[]>();
+        for (const e of parsedFoodEntries) {
+          if (!dateGroups.has(e.date)) dateGroups.set(e.date, []);
+          dateGroups.get(e.date)!.push(e);
+        }
+        const nowJST = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const datesToEstimate: string[] = [];
+        for (const d of Array.from(dateGroups.keys()).sort()) {
+          const exist = byDate.get(d);
+          const incoming = dateGroups.get(d)!;
+          if (!exist || exist.totalCalories === 0 || exist.meals.length === 0) {
+            datesToEstimate.push(d);
+          } else {
+            const diffDays = (new Date(nowJST).getTime() - new Date(d).getTime()) / (1000 * 60 * 60 * 24);
+            if (diffDays <= 7 && exist.meals.length !== incoming.length) {
+              datesToEstimate.push(d);
+            }
+          }
+        }
+        // Estimate up to latest 10 days per upload to stay within serverless timeout
+        const targetDates = datesToEstimate.slice(-10);
+        const estimated: MealEntry[] = [];
+        for (let i = 0; i < targetDates.length; i += 3) {
+          const chunk = targetDates.slice(i, i + 3);
+          const res = await Promise.all(
+            chunk.map(async (date) => {
+              const foods = dateGroups.get(date)!.map((e) => ({ mealType: e.mealType, name: e.foodName }));
+              try {
+                return await estimateNutrition(foods, date);
+              } catch {
+                return dateGroups.get(date)!;
+              }
+            }),
+          );
+          estimated.push(...res.flat());
+        }
+        if (estimated.length > 0) {
+          for (const d of groupByDay(estimated)) {
+            byDate.set(d.date, d);
+            added++;
+          }
+        }
+        for (const [date, rawFoods] of dateGroups.entries()) {
+          if (!byDate.has(date)) {
+            const dummy = groupByDay(rawFoods)[0];
+            if (dummy) {
+              byDate.set(date, dummy);
+              added++;
+            }
+          }
+        }
+      } else {
+        for (const line of lines) {
+          const cols = line.split(',').map((c) => c.replace(/^"|"$/g, '').trim());
+          const mDate = (cols[0] || '').match(/(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+          if (!mDate) continue;
+          const iso = `${mDate[1]}-${mDate[2].padStart(2, '0')}-${mDate[3].padStart(2, '0')}`;
+          const nums = cols.slice(1).map((v) => Number(v.replace(/[^\d.]/g, '')) || 0);
+          byDate.set(iso, {
+            date: iso,
+            totalCalories: nums[0] || 0,
+            totalProtein: nums[1] || 0,
+            totalFat: nums[2] || 0,
+            totalCarbs: nums[3] || 0,
+            totalFiber: 0,
+            totalSodium: 0,
+            meals: [],
+          });
+          added++;
+        }
       }
 
-      const merged = Array.from(byDate.values()).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+      const merged = Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
       await supabase.from('lifeplan_kv').upsert({
         key: MEALS_KV_KEY,
         data: merged,

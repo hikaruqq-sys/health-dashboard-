@@ -125,7 +125,7 @@ export async function GET(req: NextRequest) {
         ? `記録 ${weekMeals.length}日` +
           (avgKcal !== null ? ` / 平均 ${avgKcal}kcal` : '') +
           (avgProt !== null ? ` / P ${avgProt}g` : '')
-        : '今週の食事CSV未記録';
+        : '今週の食事CSV未記録（下のボタンから渡してね）';
 
     // 4. Build Habit rows (Run, Stretch, Spanish Speaking, Spanish Quiz, etc.)
     const habitRows = stats.map((s) => {
@@ -252,6 +252,7 @@ export async function GET(req: NextRequest) {
         : '今週はひと休み週だったね！来週はまず1回から気軽にスタートしよう 🌱';
 
     const habitsUrl = `https://health-dashboard-dusky-xi.vercel.app/habits?key=${encodeURIComponent(WIDGET_SECRET)}&openExternalBrowser=1`;
+    const mealsUploadUrl = `https://health-dashboard-dusky-xi.vercel.app/upload?type=meals&key=${encodeURIComponent(WIDGET_SECRET)}&openExternalBrowser=1`;
 
     const flexMsg = {
       type: 'flex',
@@ -304,6 +305,7 @@ export async function GET(req: NextRequest) {
         footer: {
           type: 'box',
           layout: 'vertical',
+          spacing: 'sm',
           contents: [
             {
               type: 'button',
@@ -312,7 +314,17 @@ export async function GET(req: NextRequest) {
               height: 'sm',
               action: {
                 type: 'uri',
-                label: '習慣・グラフ詳細を開く',
+                label: '🍽️ 今週の食事データを渡す',
+                uri: mealsUploadUrl,
+              },
+            },
+            {
+              type: 'button',
+              style: 'secondary',
+              height: 'sm',
+              action: {
+                type: 'uri',
+                label: '🔥 習慣・グラフ詳細を開く',
                 uri: habitsUrl,
               },
             },

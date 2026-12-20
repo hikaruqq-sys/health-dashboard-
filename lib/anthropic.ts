@@ -1,5 +1,6 @@
 import Groq from 'groq-sdk';
 import { BodyMetric, DailyNutrition, MealEntry } from '@/types';
+import { classifyMealCategory } from './meal-categories';
 
 function getClient() {
   return new Groq({ apiKey: process.env.GROQ_API_KEY });
@@ -37,7 +38,8 @@ ${list}
     "calories": 数値,
     "protein": 数値,
     "fat": 数値,
-    "carbs": 数値
+    "carbs": 数値,
+    "category": "meat" | "fried" | "fish" | "carb" | "healthy" | "snack"
   }
 ]
 `.trim();
@@ -46,7 +48,11 @@ ${list}
   const jsonMatch = text.match(/\[[\s\S]*\]/);
   if (!jsonMatch) throw new Error('Invalid JSON response');
   const items = JSON.parse(jsonMatch[0]);
-  return items.map((item: Omit<MealEntry, 'date'>) => ({ ...item, date }));
+  return items.map((item: Omit<MealEntry, 'date'>) => ({
+    ...item,
+    date,
+    category: classifyMealCategory(item.foodName || '', item.mealType, item.category),
+  }));
 }
 
 export async function generateHealthAdvice(

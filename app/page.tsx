@@ -8,6 +8,7 @@ import NutritionChart from '@/components/NutritionChart';
 import HealthCombinedChart from '@/components/HealthCombinedChart';
 import MacroBar from '@/components/MacroBar';
 import MealLog from '@/components/MealLog';
+import MealMap from '@/components/MealMap';
 import CSVUpload from '@/components/CSVUpload';
 import AIAdvicePanel from '@/components/AIAdvicePanel';
 import HomeTab from '@/components/tabs/HomeTab';
@@ -584,6 +585,9 @@ function HealthTab(props: {
 
       {/* カロリー・栄養詳細バーチャート（統合グラフとカーソルが同期） */}
       <NutritionChart data={nutrition} selectedDate={selectedDay?.date} onSelectDay={setSelectedDay} />
+
+      {/* 食事マップ（月別カテゴリ構成比・4象限バランス・頻出メニュー） */}
+      <MealMap nutrition={nutrition} />
 
       {/* 選択された日の食事ログ */}
       {selectedDay && (
