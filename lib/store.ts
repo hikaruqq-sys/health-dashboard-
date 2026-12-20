@@ -1,6 +1,7 @@
 import { Redis } from '@upstash/redis';
-import type { ReceiptItem, ViewingItem } from '@/types';
+import type { BodyMetric, ReceiptItem, ViewingItem } from '@/types';
 import type { UserOverride } from './inventory';
+import { supabase } from './supabase';
 
 export interface WidgetWeight {
   date: string;
@@ -40,6 +41,9 @@ export interface InventorySnapshot {
 }
 
 const KEY = 'health:widget';
+const TANITA_TOKENS_KEY = 'health:tanita:tokens';
+const TANITA_METRICS_KEY = 'health:tanita:metrics';
+const TANITA_METRICS_KV_KEY = 'health_body_metrics';
 const INVENTORY_KEY = 'life:inventory:data';
 const HISTORY_KEY = 'life:inventory:history';
 
@@ -133,4 +137,65 @@ export async function restoreCloudInventorySnapshot(snapshotId: string): Promise
 
   await redis.set(INVENTORY_KEY, restoredData);
   return restoredData;
+}
+
+export interface TanitaTokens {
+  accessToken: string;
+  refreshToken: string;
+  updatedAt: string;
+}
+
+export async function saveTanitaTokens(tokens: TanitaTokens): Promise<void> {
+  const redis = getRedis();
+  if (!redis) return;
+  await redis.set(TANITA_TOKENS_KEY, tokens);
+}
+
+export async function loadTanitaTokens(): Promise<TanitaTokens | null> {
+  const redis = getRedis();
+  if (!redis) return null;
+  return (await redis.get<TanitaTokens>(TANITA_TOKENS_KEY)) ?? null;
+}
+
+export async function saveBodyMetricsCache(metrics: BodyMetric[]): Promise<void> {
+  if (!Array.isArray(metrics) || metrics.length === 0) return;
+  const redis = getRedis();
+  if (redis) {
+    await redis.set(TANITA_METRICS_KEY, metrics);
+  }
+  if (supabase) {
+    await supabase.from('lifeplan_kv').upsert({
+      key: TANITA_METRICS_KV_KEY,
+      data: metrics,
+      updated_at: new Date().toISOString(),
+    });
+  }
+}
+
+export async function loadBodyMetricsCache(days?: number): Promise<BodyMetric[]> {
+  let list: BodyMetric[] = [];
+  const redis = getRedis();
+  if (redis) {
+    const cached = await redis.get<BodyMetric[]>(TANITA_METRICS_KEY);
+    if (Array.isArray(cached) && cached.length > 0) {
+      list = cached;
+    }
+  }
+  if (list.length === 0 && supabase) {
+    const { data } = await supabase
+      .from('lifeplan_kv')
+      .select('data')
+      .eq('key', TANITA_METRICS_KV_KEY)
+      .maybeSingle();
+    if (Array.isArray(data?.data)) {
+      list = data.data as BodyMetric[];
+    }
+  }
+  if (days && list.length > 0) {
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - days);
+    const cutoffIso = cutoff.toISOString().slice(0, 10);
+    return list.filter((m) => m.date >= cutoffIso);
+  }
+  return list;
 }

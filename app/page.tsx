@@ -52,6 +52,7 @@ export default function Dashboard() {
   const [isMock, setIsMock] = useState(false);
   const [isMealMock, setIsMealMock] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [healthNeedsAuth, setHealthNeedsAuth] = useState(false);
   const [syncedAt, setSyncedAt] = useState<Date | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>('home');
   const [selectedDay, setSelectedDay] = useState<DailyNutrition | null>(null);
@@ -66,8 +67,15 @@ export default function Dashboard() {
       if (refresh) params.set('refresh_token', refresh);
       const res = await fetch(`/api/health?${params}`);
       const json = await res.json();
+      if (json.refreshedTokens?.accessToken) {
+        localStorage.setItem('hp_access_token', json.refreshedTokens.accessToken);
+        if (json.refreshedTokens.refreshToken) {
+          localStorage.setItem('hp_refresh_token', json.refreshedTokens.refreshToken);
+        }
+      }
       setMetrics(json.data ?? []);
       setIsMock(json.mock ?? false);
+      setHealthNeedsAuth(res.status === 401 || Boolean(json.needsAuth));
       setSyncedAt(new Date());
     } finally {
       setLoading(false);
@@ -148,15 +156,19 @@ export default function Dashboard() {
     () => true // サーバー描画時はPC想定（マウント直後に実際の幅で置き換わる）
   );
 
-  // Read OAuth tokens from URL params (Safari ITP workaround) and save to localStorage
+  // Read OAuth tokens / tab param from URL params (Safari ITP workaround)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const token = params.get('hp_token');
     const refresh = params.get('hp_refresh');
+    const tabParam = params.get('tab');
     if (token) {
       localStorage.setItem('hp_access_token', token);
       localStorage.setItem('hp_refresh_token', refresh ?? '');
+      setActiveTab('health');
       window.history.replaceState({}, '', '/');
+    } else if (tabParam === 'health' || tabParam === 'podcast' || tabParam === 'value' || tabParam === 'home') {
+      setActiveTab(tabParam);
     }
   }, []);
 
@@ -261,6 +273,7 @@ export default function Dashboard() {
     ) : (
       <HealthTab
         metrics={metrics} nutrition={nutrition} latest={latest} prev={prev} trend={trend} isMock={isMock}
+        healthNeedsAuth={healthNeedsAuth}
         todayNutrition={todayNutrition}
         selectedDay={selectedDay}
         isMealMock={isMealMock}
@@ -463,6 +476,7 @@ function HealthTab(props: {
   prev: BodyMetric | undefined;
   trend: (key: keyof BodyMetric) => 'up' | 'down' | 'flat';
   isMock: boolean;
+  healthNeedsAuth: boolean;
   todayNutrition: DailyNutrition | null | undefined;
   selectedDay: DailyNutrition | null;
   isMealMock: boolean;
@@ -476,6 +490,7 @@ function HealthTab(props: {
     prev,
     trend,
     isMock,
+    healthNeedsAuth,
     todayNutrition,
     selectedDay,
     isMealMock,
@@ -491,15 +506,23 @@ function HealthTab(props: {
   return (
     <div className="flex flex-col gap-4">
       {/* タニタ体組成計連携バナー */}
-      {(isMock || metrics.length === 0) && (
+      {(isMock || metrics.length === 0 || healthNeedsAuth) && (
         <div
           className="rounded-2xl border p-4 flex items-center justify-between gap-3"
           style={{ background: 'var(--bg-card)', borderColor: 'var(--border)' }}
         >
           <div>
-            <p className="text-sm font-medium" style={{ color: 'var(--text)' }}>⚖️ タニタ体組成計を連携する</p>
+            <p className="text-sm font-medium" style={{ color: 'var(--text)' }}>
+              {metrics.length > 0 && healthNeedsAuth
+                ? '⚖️ タニタ体組成計の再連携が必要です'
+                : '⚖️ タニタ体組成計を連携する'}
+            </p>
             <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-              現在はデモデータを表示中。連携すると実際の計測データが同期されます。
+              {metrics.length > 0 && healthNeedsAuth
+                ? 'キャッシュされたデータを表示中です。最新データを取得するには再連携してください。'
+                : healthNeedsAuth
+                ? 'まだ連携されていないか認証が切れています。「連携する」から HealthPlanet にログインすると体重・体脂肪率が同期されます。'
+                : '現在はデモデータを表示中。連携すると実際の計測データが同期されます。'}
             </p>
           </div>
           <a
@@ -507,7 +530,7 @@ function HealthTab(props: {
             className="text-xs px-4 py-2 rounded-full font-medium whitespace-nowrap flex-shrink-0"
             style={{ background: 'var(--accent)', color: '#fff' }}
           >
-            連携する
+            {metrics.length > 0 && healthNeedsAuth ? '再連携する' : '連携する'}
           </a>
         </div>
       )}
