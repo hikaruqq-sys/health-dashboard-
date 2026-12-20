@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import type { HabitDef, HabitSource, HabitStatItem } from '@/lib/habit-tracker';
+import type { HabitDef, HabitSource, HabitStatItem, HealthkitSyncSummary } from '@/lib/habit-tracker';
 
 interface HabitsApiResponse {
   ok: boolean;
@@ -11,6 +11,9 @@ interface HabitsApiResponse {
   store: {
     habits: HabitDef[];
     lastSyncedAt?: string;
+    lastHealthkitSyncAt?: string;
+    lastHealthkitSyncSummary?: HealthkitSyncSummary;
+    lastSpanishSyncAt?: string;
   };
   stats: HabitStatItem[];
 }
@@ -448,9 +451,25 @@ export default function HabitsPage() {
                 アクション3: 繰り返しの外で <strong>「テキストを結合（改行）」</strong> → <strong>「URLの内容を取得」</strong>（方法: <code className="text-[#38bdf8]">POST</code> / 要求本文: ファイル → 結合されたテキスト / URL: 上記URL）。
               </li>
             </ol>
-            {data?.store.lastSyncedAt && (
-              <div className="text-[11px] text-[#4ade80]">
-                ✅ 最終自動同期: {new Date(data.store.lastSyncedAt).toLocaleString('ja-JP')}
+            {data?.store.lastHealthkitSyncAt ? (
+              <div className="space-y-1 text-[11px] text-[#4ade80]">
+                <div>
+                  ✅ Appleヘルスケア最終受信: {new Date(data.store.lastHealthkitSyncAt).toLocaleString('ja-JP')}
+                </div>
+                {data.store.lastHealthkitSyncSummary && (
+                  <div className="text-[#94a3b8]">
+                    受信 {data.store.lastHealthkitSyncSummary.received}件 / 追加 {data.store.lastHealthkitSyncSummary.added}件 / スキップ {data.store.lastHealthkitSyncSummary.skipped}件
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-[11px] text-amber-300">
+                ⚠️ Appleヘルスケア（iPhoneショートカット）からの受信履歴がまだありません。上の手順でオートメーションを設定するか、テスト実行してください。
+              </div>
+            )}
+            {data?.store.lastSpanishSyncAt && (
+              <div className="text-[11px] text-[#94a3b8]">
+                🇪🇸 スペイン語アプリ最終同期: {new Date(data.store.lastSpanishSyncAt).toLocaleString('ja-JP')}
               </div>
             )}
           </div>

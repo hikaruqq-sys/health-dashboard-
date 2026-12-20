@@ -33,12 +33,22 @@ export interface HabitLog {
   createdAt: string;
 }
 
+export interface HealthkitSyncSummary {
+  received: number;
+  added: number;
+  skipped: number;
+  sample?: string;
+}
+
 export interface HabitTrackerStore {
   habits: HabitDef[];
   logs: HabitLog[];
   // habitId -> { "YYYY-MM": count } (Notion等の月別過去データ)
   monthlyOverrides: Record<string, Record<string, number>>;
   lastSyncedAt?: string;
+  lastHealthkitSyncAt?: string;
+  lastHealthkitSyncSummary?: HealthkitSyncSummary;
+  lastSpanishSyncAt?: string;
 }
 
 export const DEFAULT_HABITS: HabitDef[] = [
@@ -126,6 +136,9 @@ export async function loadHabitStore(): Promise<HabitTrackerStore> {
     logs: Array.isArray(raw?.logs) ? raw.logs : [],
     monthlyOverrides: raw?.monthlyOverrides && typeof raw.monthlyOverrides === 'object' ? raw.monthlyOverrides : {},
     lastSyncedAt: raw?.lastSyncedAt,
+    lastHealthkitSyncAt: raw?.lastHealthkitSyncAt,
+    lastHealthkitSyncSummary: raw?.lastHealthkitSyncSummary,
+    lastSpanishSyncAt: raw?.lastSpanishSyncAt,
   };
 }
 
@@ -208,7 +221,7 @@ export async function syncSpanishAppIntoHabitStore(store: HabitTrackerStore): Pr
       const next: HabitTrackerStore = {
         ...store,
         logs: mergedLogs,
-        lastSyncedAt: nowIso,
+        lastSpanishSyncAt: nowIso,
       };
       await saveHabitStore(next).catch(() => {});
       return next;
