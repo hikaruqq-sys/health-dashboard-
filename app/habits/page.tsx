@@ -21,6 +21,53 @@ interface HabitsApiResponse {
 const COLOR_PRESETS = ['#38bdf8', '#4ade80', '#d9a84e', '#f472b6', '#a78bfa', '#fb923c'];
 const ICON_PRESETS = ['🏃‍♂️', '🧘', '🎾', '💪', '📚', '🇪🇸', '💧', '🛌', '🎸', '✨'];
 
+function TrendArrowIcon({
+  direction,
+  size = 'md',
+}: {
+  direction: 'up' | 'down' | 'flat';
+  size?: 'sm' | 'md' | 'lg';
+}) {
+  const dim = size === 'lg' ? 'h-6 w-6' : size === 'md' ? 'h-5 w-5' : 'h-3.5 w-3.5';
+  if (direction === 'up') {
+    return (
+      <svg viewBox="0 0 24 24" fill="none" className={dim} aria-hidden="true">
+        <path
+          d="M5 19L19 5M19 5H9M19 5V15"
+          stroke="currentColor"
+          strokeWidth="3.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+  if (direction === 'down') {
+    return (
+      <svg viewBox="0 0 24 24" fill="none" className={dim} aria-hidden="true">
+        <path
+          d="M5 5L19 19M19 19H9M19 19V9"
+          stroke="currentColor"
+          strokeWidth="3.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={dim} aria-hidden="true">
+      <path
+        d="M5 12H19M19 12L13 6M19 12L13 18"
+        stroke="currentColor"
+        strokeWidth="3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export default function HabitsPage() {
   const [data, setData] = useState<HabitsApiResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -442,7 +489,7 @@ export default function HabitsPage() {
                 <strong>ランニング用</strong>: 種類＝<strong>屋外ランニング / 屋内ランニング</strong> → <strong>「終了」</strong> → <strong>「すぐに実行」</strong>。アクションは <strong>「URLの内容を取得」</strong>（方法: <code className="text-[#38bdf8]">POST</code> / URL: 上記URL / 要求本文: <code className="text-[#d9a84e]">JSON</code> / フィールド: <code className="text-[#d9a84e]">habitId</code> = <code className="text-[#d9a84e]">run</code>）。
               </li>
               <li>
-                <strong>ストレッチ用</strong>: 種類＝<strong>柔軟（ストレッチ）</strong> → <strong>「終了」</strong> → <strong>「すぐに実行」</strong>。同じく <strong>「URLの内容を取得」</strong> で <code className="text-[#d9a84e]">habitId</code> = <code className="text-[#d9a84e]">stretch</code> を送信。
+                <strong>ストレッチ用（Seconds Pro 利用時）</strong>: iOS の「ワークアウト」オートメーションは Apple Watch 標準ワークアウトのみ反応し、Seconds Pro 等の外部アプリ書き込みでは発火しません。オートメーションで <strong>「アプリ」→「Seconds Pro」→「閉じられたとき」→「すぐに実行」</strong> を選び、<strong>「URLの内容を取得」</strong> で <code className="text-[#d9a84e]">habitId</code> = <code className="text-[#d9a84e]">stretch</code> を送信してください（1日1回で重複排除されます）。Apple Watch 標準ワークアウトで記録する場合のみ「ワークアウト（柔軟）終了」が使えます。
               </li>
               <li>
                 ※ 過去7日分をまとめて一括同期したい場合のみ、App Store の無料アプリ <strong>「Actions」</strong> を入れると「ワークアウトを検索」アクションが使えます。
@@ -483,10 +530,21 @@ export default function HabitsPage() {
               {stats.map((s) => {
                 const pct = Math.min(100, Math.round((s.thisMonthCount / Math.max(1, s.habit.monthlyTarget)) * 100));
                 const diffMonth = s.thisMonthCount - s.prevMonthToDateCount;
+                const monthDir: 'up' | 'down' | 'flat' =
+                  diffMonth > 0 ? 'up' : diffMonth < 0 ? 'down' : 'flat';
+                const diffWeek = s.thisWeekCount - s.prevWeekCount;
+                const weekDir: 'up' | 'down' | 'flat' =
+                  diffWeek > 0 ? 'up' : diffWeek < 0 ? 'down' : 'flat';
                 return (
                   <article
                     key={s.habit.id}
-                    className="rounded-2xl border border-[#3a3228] bg-[#241f1a] p-4 transition hover:border-[#5a4c3c]"
+                    className={`rounded-2xl border bg-[#241f1a] p-4 transition hover:border-[#5a4c3c] ${
+                      monthDir === 'up'
+                        ? 'border-emerald-500/35'
+                        : monthDir === 'down'
+                        ? 'border-rose-500/35'
+                        : 'border-[#3a3228]'
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2">
@@ -516,38 +574,71 @@ export default function HabitsPage() {
                       )}
                     </div>
 
-                    <div className="mt-3 flex items-baseline justify-between">
-                      <div>
-                        <span className="text-3xl font-black" style={{ color: s.habit.color }}>
+                    <div className="mt-3 flex items-center justify-between gap-2">
+                      <div className="flex items-baseline">
+                        <span className="text-4xl font-black leading-none" style={{ color: s.habit.color }}>
                           {s.thisMonthCount}
                         </span>
                         <span className="ml-1 text-xs text-[#a99b88]">
                           / {s.habit.monthlyTarget}回（今月）
                         </span>
                       </div>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                          diffMonth > 0
-                            ? 'bg-emerald-500/15 text-emerald-400'
-                            : diffMonth < 0
-                            ? 'bg-rose-500/15 text-rose-400'
-                            : 'bg-white/5 text-[#a99b88]'
+
+                      {/* Prominent Trend Badge */}
+                      <div
+                        className={`flex items-center gap-2 rounded-xl border px-2.5 py-1.5 ${
+                          monthDir === 'up'
+                            ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-300 shadow-[0_0_16px_rgba(52,211,153,0.22)]'
+                            : monthDir === 'down'
+                            ? 'border-rose-400/60 bg-rose-500/20 text-rose-300 shadow-[0_0_16px_rgba(251,113,133,0.22)]'
+                            : 'border-white/15 bg-white/5 text-[#b8aa98]'
                         }`}
+                        title={`先月同日比: ${diffMonth > 0 ? `+${diffMonth}` : diffMonth}回（先月同日 ${s.prevMonthToDateCount}回）`}
                       >
-                        先月同日比 {diffMonth > 0 ? `+${diffMonth} ↗` : diffMonth < 0 ? `${diffMonth} ↘` : '±0'}
-                      </span>
+                        <span
+                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                            monthDir === 'up'
+                              ? 'bg-emerald-400 text-[#052e16]'
+                              : monthDir === 'down'
+                              ? 'bg-rose-400 text-[#4c0519]'
+                              : 'bg-white/15 text-[#f5ede0]'
+                          }`}
+                        >
+                          <TrendArrowIcon direction={monthDir} size="lg" />
+                        </span>
+                        <div className="leading-tight">
+                          <div className="text-[10px] font-bold opacity-85">先月同日比</div>
+                          <div className="text-base font-black tracking-tight">
+                            {diffMonth > 0 ? `+${diffMonth}` : diffMonth < 0 ? `${diffMonth}` : '±0'}
+                          </div>
+                        </div>
+                      </div>
                     </div>
 
                     {/* Progress bar */}
-                    <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#1a1714]">
+                    <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[#1a1714]">
                       <div
                         className="h-full rounded-full transition-all duration-300"
                         style={{ width: `${pct}%`, background: s.habit.color }}
                       />
                     </div>
 
-                    <div className="mt-3 flex items-center justify-between text-[11px] text-[#b8aa98]">
-                      <span>今週: {s.thisWeekCount}回（先週 {s.prevWeekCount}）</span>
+                    <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-[#b8aa98]">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span>今週: <strong className="text-[#f5ede0]">{s.thisWeekCount}回</strong>（先週 {s.prevWeekCount}）</span>
+                        <span
+                          className={`inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10px] font-extrabold ${
+                            weekDir === 'up'
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : weekDir === 'down'
+                              ? 'bg-rose-500/20 text-rose-300'
+                              : 'bg-white/10 text-[#b8aa98]'
+                          }`}
+                        >
+                          <TrendArrowIcon direction={weekDir} size="sm" />
+                          {diffWeek > 0 ? `+${diffWeek}` : diffWeek < 0 ? `${diffWeek}` : '±0'}
+                        </span>
+                      </span>
                       <span>週平均: {s.weeklyAvg}回</span>
                     </div>
 
@@ -596,16 +687,37 @@ export default function HabitsPage() {
                             {s.habit.id === 'run' ? ' · 達成条件: 1.0km以上' : ''}
                           </p>
                         </div>
-                        <span
-                          className="rounded-full px-3 py-1 text-xs font-extrabold"
-                          style={{
-                            background: `${s.habit.color}22`,
-                            color: s.habit.color,
-                            border: `1px solid ${s.habit.color}55`,
-                          }}
-                        >
-                          今月 {s.thisMonthCount}回
-                        </span>
+                        <div className="flex items-center gap-2">
+                          {(() => {
+                            const diffMonth = s.thisMonthCount - s.prevMonthToDateCount;
+                            const dir: 'up' | 'down' | 'flat' =
+                              diffMonth > 0 ? 'up' : diffMonth < 0 ? 'down' : 'flat';
+                            return (
+                              <span
+                                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-black ${
+                                  dir === 'up'
+                                    ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-300'
+                                    : dir === 'down'
+                                    ? 'border-rose-400/60 bg-rose-500/20 text-rose-300'
+                                    : 'border-white/15 bg-white/5 text-[#b8aa98]'
+                                }`}
+                              >
+                                <TrendArrowIcon direction={dir} size="sm" />
+                                先月同日比 {diffMonth > 0 ? `+${diffMonth}` : diffMonth < 0 ? `${diffMonth}` : '±0'}
+                              </span>
+                            );
+                          })()}
+                          <span
+                            className="rounded-full px-3 py-1 text-xs font-extrabold"
+                            style={{
+                              background: `${s.habit.color}22`,
+                              color: s.habit.color,
+                              border: `1px solid ${s.habit.color}55`,
+                            }}
+                          >
+                            今月 {s.thisMonthCount}回
+                          </span>
+                        </div>
                       </div>
 
                       <div className="relative mt-2 h-52 w-full pt-6">
