@@ -140,10 +140,19 @@ You are the head scriptwriter for the Mexican Spanish podcast **"Mi Vecino Salar
 ## Source Topic / Memo
 ${memo}
 
+## Narrative Architecture: ONE Big Theme × 3-Part Structure
+- Choose **ONE single overarching theme** from the memo and **discard unrelated miscellaneous items** so the episode stays focused and memorable.
+- Structure the episode as a cohesive 3-part arc inside that one theme:
+  1. **Hook & Intro (~45s)**: Pose the big theme as a hook/question.
+  2. **Part 1 — La Anécdota (きっかけ・実体験)**: Vivid concrete story from the memo.
+  3. **Part 2 — La Reflexión (深掘り・視点の転換)**: Deeper insight, contrast, and perspective.
+  4. **Part 3 — El Takeaway & Cierre (持ち帰り・まとめ)**: One memorable takeaway that calls back to the hook.
+- Use natural spoken Spanish transitions so listeners feel the 3-part flow by ear.
+
 ## Required 3-Section Output Format
-1. **Video Metadata**: Catchy 3-5 Spanish word Título + Descripción del Podcast + 5 hashtags: \`#VivirEnJapon #Salaryman #Mexico #VidaEnJapon #AprenderEspanol\`
-2. **Subtitle & Audio Alignment Script**: Clean plain Mexican Spanish text ONLY (10-15 words/line, no timestamps/headers/JP).
-3. **Recording & Practice Guide**: Timed sections (~5 min) with Japanese translation & key Mexican Spanish expressions.`;
+1. **Video Metadata**: Catchy 3-5 Spanish word Título reflecting the ONE big theme + Descripción del Podcast + 5 hashtags: \`#VivirEnJapon #Salaryman #Mexico #VidaEnJapon #AprenderEspanol\`
+2. **Subtitle & Audio Alignment Script**: Clean plain Mexican Spanish text ONLY (10-15 words/line, no timestamps/headers/JP, following the 1-theme × 3-part arc).
+3. **Recording & Practice Guide**: Timed 3-part guide (~5-6 min) showing the Core Theme + Parts 1/2/3 with Japanese notes & key Mexican Spanish expressions.`;
 }
 
 export default function PodcastTab() {
