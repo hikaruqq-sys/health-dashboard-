@@ -72,7 +72,27 @@ interface EmailPurchaseItem {
   isBook?: boolean;
 }
 
-const TODAY_ISO = new Date().toISOString().slice(0, 10);
+function getTodayLocalIso(d = new Date()): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function getCurrentYearMonth(d = new Date()): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+function getNextYearMonth(d = new Date()): { ym: string; month: number } {
+  const next = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+  return {
+    ym: getCurrentYearMonth(next),
+    month: next.getMonth() + 1,
+  };
+}
+
 const TELEMETRY_KEY = 'agy_page_telemetry_v1';
 const CALENDAR_KV_KEY = 'agy_hub_calendar_v1';
 const GAS_SCRIPT_SNIPPET = `function syncGmailToLifeHub() {
@@ -313,13 +333,14 @@ export default function HomeTab({
   onNavigate: (tab: string) => void;
 }) {
   // Calendar Month & Tasks State
-  const [calYm, setCalYm] = useState('2026-11');
+  const [todayIso, setTodayIso] = useState<string>(() => getTodayLocalIso());
+  const [calYm, setCalYm] = useState<string>(() => getCurrentYearMonth());
   const [customTasks, setCustomTasks] = useState<HubCalendarTask[]>([]);
   const [doneOverrides, setDoneOverrides] = useState<Record<string, boolean>>({});
   const [deletedCalIds, setDeletedCalIds] = useState<string[]>([]);
   const [editingCalTask, setEditingCalTask] = useState<HubCalendarTask | null>(null);
   const [showAddTaskModal, setShowAddTaskModal] = useState(false);
-  const [newCalDate, setNewCalDate] = useState('2026-12-05');
+  const [newCalDate, setNewCalDate] = useState<string>(() => getTodayLocalIso());
   const [newCalIcon, setNewCalIcon] = useState('📌');
   const [newCalLabel, setNewCalLabel] = useState('');
   const [newCalTarget, setNewCalTarget] = useState('Life: Hub');
@@ -379,6 +400,13 @@ export default function HomeTab({
   };
 
   useEffect(() => {
+    // クライアント側の最新ローカル日付・当月に確実に同期（SSR/キャッシュによるズレ防止）
+    const now = new Date();
+    const localToday = getTodayLocalIso(now);
+    setTodayIso(localToday);
+    setCalYm(getCurrentYearMonth(now));
+    setNewCalDate(localToday);
+
     try {
       setCustomUrls(loadLinkUrls());
       const savedDone = localStorage.getItem('agy_hub_cal_done_v1');
@@ -654,7 +682,14 @@ export default function HomeTab({
   }, [calYm, customTasks, doneOverrides, deletedCalIds]);
 
   const pendingTasks = useMemo(() => monthTasks.filter((t) => !t.done), [monthTasks]);
-  const overdueTasks = useMemo(() => pendingTasks.filter((t) => t.date < TODAY_ISO), [pendingTasks]);
+  const overdueTasks = useMemo(() => pendingTasks.filter((t) => t.date < todayIso), [pendingTasks, todayIso]);
+
+  const currentYm = todayIso.slice(0, 7);
+  const currentMonthNum = Number(todayIso.slice(5, 7));
+  const nextMonthInfo = useMemo(() => {
+    const [y, m] = currentYm.split('-').map(Number);
+    return getNextYearMonth(new Date(y, m - 1, 1));
+  }, [currentYm]);
 
   const shiftCalMonth = (delta: number) => {
     const [y, m] = calYm.split('-').map(Number);
@@ -801,7 +836,7 @@ export default function HomeTab({
           ) : (
             <div className="flex flex-wrap gap-2">
               {pendingTasks.map((t) => {
-                const isOverdue = t.date < TODAY_ISO;
+                const isOverdue = t.date < todayIso;
                 const matchedApp = INITIAL_APPS.find((a) => a.name === t.targetApp);
                 const openTarget = () => {
                   if (matchedApp?.internalTab) {
@@ -877,8 +912,8 @@ export default function HomeTab({
             <button type="button" onClick={() => shiftCalMonth(-1)} className="px-2.5 py-1 rounded border text-xs font-black" style={{ background: 'var(--bg-card2)', borderColor: 'var(--border)' }}>◀ 前月</button>
             <h2 className="text-base font-black tabular-nums">📅 {calYear}年{calMonth}月 定期インプット＆決算カレンダー</h2>
             <button type="button" onClick={() => shiftCalMonth(1)} className="px-2.5 py-1 rounded border text-xs font-black" style={{ background: 'var(--bg-card2)', borderColor: 'var(--border)' }}>次月 ▶</button>
-            <button type="button" onClick={() => setCalYm('2026-11')} className="px-2 py-1 rounded border text-[11px] font-bold" style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}>11月</button>
-            <button type="button" onClick={() => setCalYm('2026-12')} className="px-2 py-1 rounded border text-[11px] font-bold" style={{ borderColor: 'var(--zelda-gold)', color: 'var(--zelda-gold)' }}>12月(予定)</button>
+            <button type="button" onClick={() => setCalYm(currentYm)} className="px-2 py-1 rounded border text-[11px] font-bold" style={{ borderColor: calYm === currentYm ? 'var(--zelda-gold)' : 'var(--border)', color: calYm === currentYm ? 'var(--zelda-gold)' : 'var(--text-muted)' }}>今月 ({currentMonthNum}月)</button>
+            <button type="button" onClick={() => setCalYm(nextMonthInfo.ym)} className="px-2 py-1 rounded border text-[11px] font-bold" style={{ borderColor: calYm === nextMonthInfo.ym ? 'var(--zelda-gold)' : 'var(--border)', color: calYm === nextMonthInfo.ym ? 'var(--zelda-gold)' : 'var(--text-muted)' }}>{nextMonthInfo.month}月(予定)</button>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -922,8 +957,8 @@ export default function HomeTab({
             const d = idx + 1;
             const iso = `${calYm}-${String(d).padStart(2, '0')}`;
             const dayItems = monthTasks.filter((t) => t.date === iso);
-            const isToday = iso === TODAY_ISO;
-            const hasOverdue = dayItems.some((t) => !t.done && iso < TODAY_ISO);
+            const isToday = iso === todayIso;
+            const hasOverdue = dayItems.some((t) => !t.done && iso < todayIso);
             const allDone = dayItems.length > 0 && dayItems.every((t) => t.done);
 
             return (
@@ -959,9 +994,9 @@ export default function HomeTab({
                         title={`${it.label} (${it.targetApp}) — クリックで完了切替`}
                         className={`flex-1 text-left text-[11px] font-black px-1.5 py-1 rounded flex items-center gap-1.5 ${it.done ? 'line-through opacity-45' : 'shadow-sm'}`}
                         style={{
-                          background: it.done ? 'rgba(0,0,0,0.2)' : iso < TODAY_ISO ? 'rgba(220,38,38,0.34)' : 'rgba(217,168,78,0.26)',
-                          borderLeft: `4px solid ${it.done ? 'var(--border)' : iso < TODAY_ISO ? '#f87171' : 'var(--zelda-gold)'}`,
-                          color: it.done ? 'var(--text-muted)' : iso < TODAY_ISO ? '#fee2e2' : 'var(--text)',
+                          background: it.done ? 'rgba(0,0,0,0.2)' : iso < todayIso ? 'rgba(220,38,38,0.34)' : 'rgba(217,168,78,0.26)',
+                          borderLeft: `4px solid ${it.done ? 'var(--border)' : iso < todayIso ? '#f87171' : 'var(--zelda-gold)'}`,
+                          color: it.done ? 'var(--text-muted)' : iso < todayIso ? '#fee2e2' : 'var(--text)',
                         }}
                       >
                         <span className="text-base leading-none shrink-0">{it.done ? '✅' : it.icon}</span>
